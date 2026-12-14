@@ -1,0 +1,11 @@
+# AV_Banger minimal console appliance. Keep upstream KMS/firmware configuration.
+[all]
+disable_splash=1
+boot_delay=0
+framebuffer_width=1024
+framebuffer_height=768
+[pi3]
+# Preserve Rev's Pi3 host-controller fix; do not apply it to Pi4/5 USB-A ports.
+dtoverlay=dwc2,dr_mode=host
+initial_turbo=30
+[all]

@@ -1,0 +1,16 @@
+--- a/src/av_baud.inc
++++ b/src/av_baud.inc
+@@ -4,0 +5,10 @@
++	static int skip = -1;
++	if (skip < 0) { const char *e = getenv("AVB_TEST_SKIP_RATE_ACKS"); skip = e ? atoi(e) : 0; }
++	/* Test transport: a successful fast-PRINT exit starts another diagnostic cycle. */
++	static const uint8_t exit_ack[] = {0x7e,1,0x33,0,0xcc};
++	static unsigned exit_match;
++	if (b == exit_ack[exit_match]) ++exit_match; else exit_match = b == exit_ack[0];
++	if (exit_match == sizeof exit_ack) {
++		const char *e = getenv("AVB_TEST_SKIP_RATE_ACKS");
++		skip = e ? atoi(e) : 0; exit_match = 0;
++	}
+@@ -13 +23 @@
+-			s->rate_after_reply = true;
++		{ if (skip) --skip; else s->rate_after_reply = true; }

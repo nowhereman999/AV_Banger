@@ -1,0 +1,22 @@
+avbangerd
+cocomixerd
+mixctl
+render_stress
+test_integration
+deps/
+build/
+*.o
+out/
+testassets/private/
+testassets/thirdparty/
+__pycache__/
+chiprender
+avbctl
+sbctl
+coco/*.BIN
+coco/*.lst
+bankrender
+# sound banks are never committed: the Apple bank is made from your own Mac (docs/APPLEGS_BANK.md),
+# the free ones are fetched (tools/fetch_free_banks.py)
+soundfonts/*
+!soundfonts/README.md

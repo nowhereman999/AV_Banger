@@ -1,0 +1,23 @@
+#!/bin/sh
+# GPL-2.0-or-later. Install the offline expansion tools into every initramfs.
+set -e
+case "${1:-}" in prereqs) exit 0;; esac
+. /usr/share/initramfs-tools/hook-functions
+for tool in e2fsck resize2fs dumpe2fs parted blockdev lsblk blkid mkfs.exfat fsck.exfat; do
+ command -v "$tool" >/dev/null
+ copy_exec "$(command -v "$tool")"
+done
+# udevadm is normally present already; make the dependency explicit.
+copy_exec "$(command -v udevadm)"
+
+mkdir -p "$DESTDIR/etc" "$DESTDIR/scripts"
+date +%s > "$DESTDIR/etc/avb-image-epoch"
+cp /usr/share/avbanger/image/avb-expand-diagnostics "$DESTDIR/scripts/avb-expand-diagnostics"
+
+copy_exec "$(command -v date)" /usr/lib/avb/date
+copy_exec "$(command -v dd)" /usr/lib/avb/dd
+
+# Keep the module-load rule usable if a future initramfs includes Wi-Fi.
+copy_exec /usr/local/libexec/avb-load-wifi /usr/local/libexec/avb-load-wifi
+mkdir -p "$DESTDIR/etc/modprobe.d"
+cp /etc/modprobe.d/avb-wifi.conf "$DESTDIR/etc/modprobe.d/avb-wifi.conf"

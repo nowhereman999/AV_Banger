@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""GPL-2.0-or-later. Exact Insignia EDID checksum quirk; never writes TV EEPROM."""
+import ctypes as C
+import hashlib
+import os
+from pathlib import Path
+# Complete NS-24L240A13 captures, including the original bad checksum
+# and the unmodified HDMI extension. Only the base checksum is replaced.
+CHECKSUMS={
+ '869927895d096e3717d0e917d5c96874089d6ffdfcda0c80c6cc5a2ef530e4a2':0x80,
+ '1a173fffbe2ccda5ad585e3bcbdaf29ebacfe2a033b794b8dd86b21293c2e572':0x70,
+}
+def corrected(raw):
+ if len(raw)!=256:return None
+ checksum=CHECKSUMS.get(hashlib.sha256(raw).hexdigest())
+ if checksum is None or sum(raw[128:])%256 or (sum(raw[:127])+checksum)%256:return None
+ return bytes(raw[:127])+bytes([checksum])+bytes(raw[128:])
+class Msg(C.Structure):_fields_=[('addr',C.c_uint16),('flags',C.c_uint16),('length',C.c_uint16),('buf',C.POINTER(C.c_ubyte))]
+class Xfer(C.Structure):_fields_=[('msgs',C.POINTER(Msg)),('nmsgs',C.c_uint32)]
+def read_ddc(p):
+ bus=(p/'ddc').resolve().name
+ if not bus.startswith('i2c-') or not bus[4:].isdigit():raise ValueError('Not a DDC bus')
+ fd=os.open('/dev/'+bus,os.O_RDWR);data=bytearray()
+ lib=C.CDLL(None,use_errno=True);lib.ioctl.argtypes=[C.c_int,C.c_ulong,C.c_void_p];lib.ioctl.restype=C.c_int
+ try:
+  for offset in (0,128):
+   a=(C.c_ubyte*1)(offset);buf=(C.c_ubyte*128)();msgs=(Msg*2)(Msg(0x50,0,1,a),Msg(0x50,1,128,buf));x=Xfer(msgs,2)
+   if lib.ioctl(fd,0x0707,C.byref(x))<0:raise OSError(C.get_errno(),os.strerror(C.get_errno()))
+   data.extend(buf)
+ finally:os.close(fd)
+ return bytes(data)
+
+class Recovery:
+ def __init__(self,read=read_ddc,root=Path('/sys/kernel/debug/dri'),clock=None):
+  import time
+  self.read=read;self.root=root;self.clock=clock or time.monotonic
+  self.owned={};self.retry={}
+ def override(self,p):
+  card,connector=p.name.split('-',1)
+  return self.root/card[4:]/connector/'edid_override'
+ def clear(self,p):
+  value=self.owned.pop(p,None)
+  if value is None:return
+  f=self.override(p)
+  # Never clear an override subsequently replaced by an administrator.
+  if f.read_bytes()==value:
+   f.write_bytes(b'reset');(p/'status').write_text('detect\n')
+   print('AV_Banger: released temporary EDID compatibility data for '+p.name,flush=True)
+ def step(self,p):
+  connected=(p/'status').read_text().strip()=='connected'
+  if p in self.owned:
+   try:unchanged=connected and corrected(self.read(p))==self.owned[p]
+   except (OSError,ValueError):unchanged=False
+   if not unchanged:self.clear(p)
+   return
+  if not connected or (p/'edid').read_bytes():return
+  now=self.clock()
+  if now<self.retry.get(p,0):return
+  self.retry[p]=now+30
+  f=self.override(p)
+  if not f.exists() or f.read_bytes():return
+  try:
+   raw=self.read(p);fixed=corrected(raw)
+   if fixed is None or self.read(p)!=raw:return
+  except (OSError,ValueError):return
+  # Only the complete, twice-identical measured payload is accepted.
+  f.write_bytes(fixed);self.owned[p]=fixed
+  self.retry.pop(p,None)  # A later monitor change should not inherit a failed-probe delay.
+  try:(p/'status').write_text('detect\n')
+  except BaseException:self.clear(p);raise
+  print('AV_Banger: applied exact NS-24L240A13 EDID checksum compatibility data to '+p.name+' (checksum 0x%02x)'%fixed[127],flush=True)
+ def close(self):
+  for p in list(self.owned):
+   try:self.clear(p)
+   except OSError:pass
+
+def main():
+ import signal,subprocess,time
+ stop=False;loaded=False
+ def stopping(*_):
+  nonlocal stop
+  stop=True
+ signal.signal(signal.SIGTERM,stopping);signal.signal(signal.SIGINT,stopping)
+ manager=Recovery()
+ try:
+  while not stop:
+   for p in sorted(Path('/sys/class/drm').glob('card*-HDMI-A-*')):
+    try:
+     if not loaded and (p/'status').read_text().strip()=='connected' and not (p/'edid').read_bytes():
+      loaded=subprocess.run(['modprobe','i2c-dev'],capture_output=True).returncode==0
+     manager.step(p)
+    except (OSError,ValueError) as e:print('AV_Banger: EDID recovery unavailable: '+str(e),flush=True)
+   time.sleep(2)
+ finally:manager.close()
+if __name__=='__main__':main()

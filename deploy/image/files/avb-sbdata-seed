@@ -1,0 +1,36 @@
+#!/bin/bash
+# GPL-2.0-or-later. Populate /sbdata on first boot (or fresh exFAT partition) without overwriting user files.
+set -euo pipefail
+
+DATA="${AVB_SBDATA:-/sbdata}"
+SEED="${AVB_SBDATA_SEED:-/usr/share/avbanger/sbdata-seed}"
+MARKER="$DATA/.avb-seeded"
+
+BANNER="${AVB_BOOT_BANNER:-/usr/local/libexec/avb-boot-banner}"
+show_banner() { [[ -x "$BANNER" ]] && "$BANNER" "$1" "$2" || true; }
+
+mkdir -p "$DATA"/{sfx,music,songs,chip,soundfonts,video,pic,grab,save,modem,print,games,movies,disks,updates}
+
+DISKS_SRC="${AVB_DISKS_SRC:-/usr/share/avbanger/disks}"
+if [[ ! -f "$MARKER" && -d "$SEED" ]]; then
+  show_banner "First-Time Setup" "Copying demo music, sound effects, and folders to your AVBANGER drive..."
+  while IFS= read -r -d '' rel; do
+    src="$SEED/$rel"
+    dst="$DATA/$rel"
+    if [[ -d "$src" ]]; then
+      mkdir -p "$dst"
+    elif [[ ! -e "$dst" ]]; then
+      mkdir -p "$(dirname "$dst")"
+      cp "$src" "$dst"
+    fi
+  done < <(cd "$SEED" && find . -mindepth 1 -print0)
+  if [[ -d "$DISKS_SRC" ]]; then
+    for dsk in AVBMIR3.DSK M2R64.DSK M2R16.DSK M1R64.DSK M1R32.DSK M1R16.DSK SHA256SUMS.txt; do
+      [[ -f "$DISKS_SRC/$dsk" && ! -e "$DATA/disks/$dsk" ]] && cp "$DISKS_SRC/$dsk" "$DATA/disks/$dsk" || true
+    done
+  fi
+  printf 'seeded\n' > "$MARKER"
+  sync
+else
+  show_banner "Starting AV_Banger" "AVBANGER drive ready. Starting audio and HDMI display..."
+fi

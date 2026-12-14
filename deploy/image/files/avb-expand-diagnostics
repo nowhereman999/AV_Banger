@@ -1,0 +1,70 @@
+#!/bin/sh
+# GPL-2.0-or-later. Sourced by avb-expand after identifying its two partitions.
+date() { /usr/lib/avb/date "$@"; }
+dd() { /usr/lib/avb/dd "$@"; }
+trace=/run/avb-expand-diagnostics
+mkdir -p "$trace" || fail 'Cannot create diagnostic directory.'
+clock_before=$(date -u)
+printf '%s\n' "$clock_before" > "$trace/clock-before.txt"
+# A Pi without a running RTC can boot at 1970. Never bypass resize safety checks:
+# advance only an outdated clock, then perform the real filesystem check.
+clock_floor=$(cat /etc/avb-image-epoch 2>/dev/null || echo 0)
+clock_now=$(date +%s)
+clock_header=$(dumpe2fs -h "$DEV" 2>/dev/null) || fail 'Cannot inspect timestamps.'
+for field in 'Last mount time' 'Last write time' 'Last checked' 'Filesystem created'; do
+ stamp=$(printf '%s\n' "$clock_header" | sed -n "s/^$field: *//p")
+ if [ -n "$stamp" ] && [ "$stamp" != n/a ]; then
+  epoch=$(date -u -d "$stamp" +%s) || fail 'Cannot decode filesystem timestamp.'
+  [ "$epoch" -le "$clock_floor" ] || clock_floor=$epoch
+ fi
+done
+case "$clock_floor:$clock_now" in *[!0-9:]*|:*|*:) fail 'Invalid clock metadata.';; esac
+if [ "$clock_now" -lt "$clock_floor" ]; then
+ date -u -s "@$clock_floor" || fail 'Cannot initialize the early-boot clock.'
+ say "Initialized early-boot clock from image/filesystem timestamps: $(date -u)"
+fi
+date -u > "$trace/clock-after.txt"
+# Persist captures on FAT only while no partition-table operation is running.
+save_trace() {
+ mkdir -p /run/avb-trace-boot || return 1
+ mount -t vfat "$bootdev" /run/avb-trace-boot || return 1
+ mkdir -p /run/avb-trace-boot/avb-diagnostics
+ cp -r "$trace"/. /run/avb-trace-boot/avb-diagnostics/
+ save_result=$?
+ sync
+ umount /run/avb-trace-boot || return 1
+ return "$save_result"
+}
+capture() {
+ tag=$1
+ date -u > "$trace/$tag.time"
+ cat /proc/mounts > "$trace/$tag.mounts"
+ blockdev --getsize64 "$DEV" > "$trace/$tag.partition-bytes"
+ dumpe2fs -h "$DEV" > "$trace/$tag.primary.txt" 2>&1 || return 1
+ # This image has a 4K ext4 block size and a backup superblock at block32768.
+ dumpe2fs -h -o superblock=32768 -o blocksize=4096 "$DEV" > "$trace/$tag.backup.txt" 2>&1
+ dd if="$DEV" of="$trace/$tag.buffered.bin" bs=4096 count=1 2> "$trace/$tag.buffered.log" || return 1
+ dd if="$DEV" of="$trace/$tag.direct.bin" bs=4096 count=1 iflag=direct 2> "$trace/$tag.direct.log" || return 1
+ dmesg > "$trace/$tag.kernel.txt"
+ save_trace
+}
+run_observed() {
+ label=$1; shift
+ log="$trace/$label.output.txt"
+ "$@" > "$log" 2>&1 &
+ operation_pid=$!
+ elapsed=0
+ while kill -0 "$operation_pid" 2>/dev/null; do
+  sleep 1
+  elapsed=$((elapsed + 1))
+  if [ $((elapsed % 5)) -eq 0 ]; then
+   say "$label: process still running; elapsed ${elapsed}s. Keep power connected."
+   tail -n 2 "$log"
+  fi
+ done
+ wait "$operation_pid"
+ operation_result=$?
+ cat "$log"
+ printf '%s\n' "$operation_result" > "$trace/$label.exit"
+ return "$operation_result"
+}

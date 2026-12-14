@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+# GPL-2.0-or-later. No network, package installation, or secrets on the boot path.
+from pathlib import Path
+import re,subprocess
+
+def initialize(root=Path('/'), runner=subprocess.run):
+    marker=root/'var/lib/avbanger/identity-ready'
+    if marker.exists():return
+    # Preserve a name supplied by Imager; only the generic name gets a suffix.
+    hostname=root/'etc/hostname'
+    if hostname.read_text().strip()=='avbanger':
+        identity=(root/'etc/machine-id').read_text().strip()
+        if not re.fullmatch('[0-9a-f]{32}',identity):raise ValueError('Missing system machine identity')
+        name='avb-'+identity[-8:]
+        hostname.write_text(name+'\n')
+        hosts=root/'etc/hosts'
+        hosts.write_text(re.sub(r'(?m)^(127\.0\.1\.1\s+)avbanger(?=\s|$)',lambda m:m[1]+name,hosts.read_text()))
+        runner(['hostname',name],check=True)
+    marker.parent.mkdir(parents=True,exist_ok=True)
+    marker.write_text('1\n')
+if __name__=='__main__':
+    if Path('/usr/local/libexec/avb-boot-banner').is_file():
+        subprocess.run(['/usr/local/libexec/avb-boot-banner','System Startup','Checking device name and system identity...'],check=False)
+    initialize()

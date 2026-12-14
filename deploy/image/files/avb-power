@@ -1,0 +1,10 @@
+#!/bin/bash
+# GPL-2.0-or-later. Narrow root helper for CoCo BASIC POWEROFF NOW / REBOOT NOW.
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo 'Use sudo /usr/local/sbin/avb-power {poweroff|reboot}' >&2; exit 1; }
+[[ $# == 1 ]] || { echo 'Usage: avb-power {poweroff|reboot}' >&2; exit 2; }
+case "$1" in
+ poweroff) sync; exec /usr/bin/systemctl poweroff ;;
+ reboot)   sync; exec /usr/bin/systemctl reboot ;;
+ *)        echo 'Usage: avb-power {poweroff|reboot}' >&2; exit 2 ;;
+esac

@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""GPL-2.0-or-later. Safe, allowlisted, checksum-verified updater for AV_Banger.
+
+Supports:
+  avb-update --boot                 Auto-apply /sbdata/avbanger-update.tar.gz on boot
+  avb-update FILE.tar.gz            Apply a local update package
+  avb-update --url URL --sha256 HEX Download an HTTPS package, verify SHA256, and apply
+  avb-update --rollback             Restore the previous version from /var/backups/avb-prev
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import platform
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+OFFICIAL_DISKS = {
+    'AVBMIR3.DSK',
+    'M2R64.DSK', 'M2R16.DSK',
+    'M1R64.DSK', 'M1R32.DSK', 'M1R16.DSK',
+    'SHA256SUMS.txt',
+}
+
+ALLOWED_EXACT = {
+    '/opt/avbanger/avbangerd',
+    '/opt/avbanger/avbvideo',
+    '/opt/avbanger/avbctl',
+    '/usr/share/avbanger/IMAGE_RECIPE_REVISION',
+}
+
+ALLOWED_PATTERNS = (
+    re.compile(r'^/usr/local/libexec/avb-[a-z0-9-]+$'),
+    re.compile(r'^/usr/local/sbin/avb-[a-z0-9-]+$'),
+    re.compile(r'^/usr/local/bin/avb-[a-z0-9-]+$'),
+    re.compile(r'^/usr/share/avbanger/[A-Za-z0-9_.-]+\.md$'),
+    re.compile(r'^/usr/share/avbanger/disks/[A-Za-z0-9_.-]+$'),
+    re.compile(r'^/sbdata/disks/[A-Za-z0-9_.-]+$'),
+    re.compile(r'^/sbdata/video/042/[A-Za-z0-9_.-]+$'),
+    re.compile(r'^/sbdata/games/METEOR/sfx/[A-Za-z0-9_.-]+\.wav$'),
+    re.compile(r'^/sbdata/music/202-meteor-defender\.wav$'),
+)
+
+
+def is_allowed_dest(dest: str) -> bool:
+    if not dest.startswith('/') or '..' in dest.split('/'):
+        return False
+    if posixpath.normpath(dest) != dest:
+        return False
+    if dest in ALLOWED_EXACT:
+        return True
+    if dest.startswith(('/usr/share/avbanger/disks/', '/sbdata/disks/')):
+        return posixpath.basename(dest) in OFFICIAL_DISKS
+    return any(p.match(dest) for p in ALLOWED_PATTERNS)
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def show_banner(root: Path, title: str, detail: str) -> None:
+    banner = root / 'usr/local/libexec/avb-boot-banner'
+    if banner.exists() and os.access(banner, os.X_OK) and root == Path('/'):
+        subprocess.run([str(banner), title, detail], check=False)
+
+
+def root_is_overlay(mounts_path: Path) -> bool:
+    if not mounts_path.exists():
+        return False
+    for line in mounts_path.read_text(errors='replace').splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[1] == '/' and parts[2] == 'overlay':
+            return True
+    return False
+
+
+def write_result(sbdata: Path, ok: bool, message: str) -> None:
+    try:
+        sbdata.mkdir(parents=True, exist_ok=True)
+        stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+        status = 'SUCCESS' if ok else 'FAILED'
+        (sbdata / 'UPDATE_RESULT.txt').write_text(
+            f'AV_Banger Update Result: {status}\n'
+            f'Timestamp: {stamp}\n'
+            f'Details: {message}\n'
+        )
+    except OSError:
+        pass
+
+
+def safe_extract_and_verify(pkg: Path, stage: Path, expected_arch: str | None) -> dict:
+    with tarfile.open(pkg, 'r:gz') as tf:
+        members = tf.getmembers()
+        for m in members:
+            name = m.name
+            if name.startswith('/') or '..' in Path(name).parts:
+                raise ValueError(f'Unsafe archive path: {name}')
+            if not (m.isfile() or m.isdir()):
+                raise ValueError(f'Non-regular archive member rejected: {name}')
+        tf.extractall(stage)
+
+    manifest_path = stage / 'manifest.json'
+    if not manifest_path.is_file():
+        raise ValueError('Update package missing manifest.json')
+    manifest = json.loads(manifest_path.read_text())
+    if manifest.get('format') != 1:
+        raise ValueError(f"Unsupported update format: {manifest.get('format')}")
+    pkg_arch = manifest.get('arch', '')
+    if expected_arch and pkg_arch and pkg_arch != expected_arch:
+        raise ValueError(f'Architecture mismatch: package is {pkg_arch}, host is {expected_arch}')
+    files = manifest.get('files')
+    if not isinstance(files, list) or not files:
+        raise ValueError('Update manifest contains no files')
+
+    seen_dests: set[str] = set()
+    for entry in files:
+        src_rel = entry.get('src', '')
+        dest = entry.get('dest', '')
+        want_sha = str(entry.get('sha256', '')).lower()
+        mode_s = str(entry.get('mode', '0644'))
+        if not src_rel or src_rel.startswith('/') or '..' in Path(src_rel).parts:
+            raise ValueError(f'Invalid src in manifest: {src_rel}')
+        if not is_allowed_dest(dest):
+            raise ValueError(f'Disallowed destination path: {dest}')
+        if dest in seen_dests:
+            raise ValueError(f'Duplicate destination path: {dest}')
+        seen_dests.add(dest)
+        int(mode_s, 8)
+        src_file = stage / src_rel
+        if not src_file.is_file() or src_file.is_symlink():
+            raise ValueError(f'Missing or invalid staged file: {src_rel}')
+        got_sha = sha256_file(src_file)
+        if got_sha != want_sha:
+            raise ValueError(f'Checksum mismatch for {dest}: expected {want_sha}, got {got_sha}')
+    return manifest
+
+
+def check_binary_deps(stage: Path, manifest: dict, skip_ldd: bool, root: Path = Path('/')) -> None:
+    if skip_ldd or shutil.which('ldd') is None:
+        return
+    for entry in manifest['files']:
+        dest = entry['dest']
+        if dest in ('/opt/avbanger/avbangerd', '/opt/avbanger/avbvideo'):
+            src_file = stage / entry['src']
+            # The staged daemon's $ORIGIN is temporary. Resolve the same
+            # private FluidSynth as the installed binary, only for this check.
+            env = os.environ.copy()
+            env.pop('LD_LIBRARY_PATH', None)
+            if dest == '/opt/avbanger/avbangerd':
+                env['LD_LIBRARY_PATH'] = str(root.resolve() / 'opt/avbanger/deps/fluidsynth/lib')
+            r = subprocess.run(['ldd', str(src_file)], capture_output=True, text=True, env=env)
+            if r.returncode != 0 or 'not found' in r.stdout:
+                raise ValueError(f'Missing shared library for {dest}:\n{r.stdout}{r.stderr}')
+
+
+def apply_package(
+    pkg: Path,
+    root: Path,
+    sbdata: Path,
+    *,
+    boot_mode: bool = False,
+    allow_arch: bool = False,
+    skip_ldd: bool = False,
+    mounts_path: Path = Path('/proc/mounts'),
+) -> int:
+    if root_is_overlay(mounts_path):
+        msg = (
+            'Root filesystem is read-only (overlayroot active). '
+            'Run "sudo avb-ro-root disable", reboot, re-apply update, then re-enable.'
+        )
+        print(f'ERROR: {msg}', file=sys.stderr)
+        write_result(sbdata, False, msg)
+        return 2
+
+    show_banner(root, 'Installing Update', f'Verifying {pkg.name} checksums...')
+    expected_arch = None if allow_arch else platform.machine()
+    with tempfile.TemporaryDirectory(prefix='avb-update.') as td:
+        stage = Path(td)
+        try:
+            manifest = safe_extract_and_verify(pkg, stage, expected_arch)
+            check_binary_deps(stage, manifest, skip_ldd, root)
+        except Exception as e:
+            msg = f'Verification failed ({e}). Existing AV_Banger system untouched.'
+            print(f'ERROR: {msg}', file=sys.stderr)
+            show_banner(root, 'Update Skipped', str(e))
+            write_result(sbdata, False, msg)
+            if boot_mode:
+                archive_pkg(pkg, sbdata / 'updates/failed', 'failed')
+            return 1
+
+        version = str(manifest.get('version', 'unknown'))
+        revision = str(manifest.get('revision', 'unknown'))
+        backup_dir = root / 'var/backups/avb-prev'
+        show_banner(root, 'Installing Update', f'Backing up previous version before {version}...')
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        rollback_entries = []
+
+        for entry in manifest['files']:
+            dest = entry['dest']
+            target = (sbdata / dest[len('/sbdata/'):]) if dest.startswith('/sbdata/') else (root / dest.lstrip('/'))
+            if not dest.startswith('/sbdata/'):
+                existed = target.exists()
+                b_rel = dest.lstrip('/')
+                if existed:
+                    b_path = backup_dir / 'files' / b_rel
+                    b_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, b_path)
+                rollback_entries.append({'dest': dest, 'existed': existed, 'backup': f'files/{b_rel}' if existed else ''})
+
+        (backup_dir / 'rollback.json').write_text(json.dumps({
+            'replaced_by': version,
+            'revision': revision,
+            'files': rollback_entries,
+        }, indent=2) + '\n')
+
+        show_banner(root, 'Installing Update', f'Installing AV_Banger {version} ({len(manifest["files"])} files)...')
+        for entry in manifest['files']:
+            dest = entry['dest']
+            mode = int(str(entry.get('mode', '0644')), 8)
+            src_file = stage / entry['src']
+            target = (sbdata / dest[len('/sbdata/'):]) if dest.startswith('/sbdata/') else (root / dest.lstrip('/'))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp_target = target.parent / f'.{target.name}.avb-new'
+            shutil.copyfile(src_file, tmp_target)
+            if not dest.startswith('/sbdata/'):
+                os.chmod(tmp_target, mode)
+            os.replace(tmp_target, target)
+
+    if root == Path('/'):
+        subprocess.run(['sync'], check=False)
+
+    msg = f'Upgraded to {version} (rev {revision}, {len(manifest["files"])} files updated).'
+    print(f'AV_Banger update complete: {msg}')
+    show_banner(root, 'Update Complete', f'AV_Banger {version} installed! Starting AV_Banger...')
+    write_result(sbdata, True, msg)
+    if boot_mode:
+        archive_pkg(pkg, sbdata / 'updates/applied', version)
+    return 0
+
+
+def archive_pkg(pkg: Path, dest_dir: Path, tag: str) -> None:
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        safe_tag = re.sub(r'[^A-Za-z0-9_.-]+', '_', tag)[:40]
+        dst = dest_dir / f'avbanger-update-{safe_tag}.tar.gz'
+        shutil.move(str(pkg), str(dst))
+    except OSError:
+        pass
+
+
+def rollback(root: Path, sbdata: Path, mounts_path: Path = Path('/proc/mounts')) -> int:
+    if root_is_overlay(mounts_path):
+        print('ERROR: Root is read-only (overlayroot). Disable with sudo avb-ro-root disable first.', file=sys.stderr)
+        return 2
+    backup_dir = root / 'var/backups/avb-prev'
+    meta_path = backup_dir / 'rollback.json'
+    if not meta_path.is_file():
+        print('ERROR: No previous backup found in /var/backups/avb-prev.', file=sys.stderr)
+        return 1
+    meta = json.loads(meta_path.read_text())
+    for entry in meta.get('files', []):
+        dest = entry['dest']
+        if not is_allowed_dest(dest):
+            continue
+        target = root / dest.lstrip('/')
+        if entry.get('existed'):
+            src = backup_dir / entry['backup']
+            if src.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
+        elif target.exists():
+            target.unlink()
+    if root == Path('/'):
+        subprocess.run(['sync'], check=False)
+    msg = f"Rolled back update {meta.get('replaced_by', 'unknown')}."
+    print(msg)
+    write_result(sbdata, True, msg)
+    return 0
+
+
+def download_https(url: str, expected_sha256: str, dest: Path) -> None:
+    if not url.startswith('https://'):
+        raise ValueError('Only https:// URLs are allowed for online updates')
+    with urllib.request.urlopen(url, timeout=60) as resp, dest.open('wb') as out:
+        shutil.copyfileobj(resp, out)
+    got = sha256_file(dest)
+    if got.lower() != expected_sha256.lower():
+        raise ValueError(f'Downloaded file SHA256 mismatch: expected {expected_sha256}, got {got}')
+
+
+def find_boot_package(sbdata: Path) -> Path | None:
+    for candidate in (sbdata / 'avbanger-update.tar.gz', sbdata / 'updates/avbanger-update.tar.gz'):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def start_usb_watch(root, runner=subprocess.run):
+    # Older images only. Use a runtime unit so rollback removes it on reboot.
+    name = 'avb-usb-watch.service'
+    src = root / 'usr/local/libexec/avb-usb-watch-unit'
+    if not src.is_file() or (root / 'etc/systemd/system' / name).is_symlink() or (
+            root / 'etc/systemd/system' / name).exists():
+        return
+    try:
+        dest = root / 'run/systemd/system' / name
+        with dest.open('x') as out:
+            out.write(src.read_text())
+        runner(['systemctl', 'daemon-reload'], check=True, timeout=10)
+        runner(['systemctl', 'start', '--no-block', name], check=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f'Optional USB recovery unavailable: {exc}', file=sys.stderr)
+
+
+def recover_missing_ssh_keys(root, runner=subprocess.run):
+    # Older cards have already finished Imager setup. Repair only an enabled
+    # SSH installation with no host keys. Never restart an active SSH session.
+    directory = root / 'etc/ssh'
+    if any(directory.glob('ssh_host_*_key')):
+        return
+    def call(*args):
+        return runner(list(args), timeout=12, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL).returncode == 0
+    try:
+        if not call('systemctl', 'is-enabled', '--quiet', 'ssh.service'):
+            return
+        if call('systemctl', 'is-active', '--quiet', 'ssh.service'):
+            return
+        if not call('/usr/bin/ssh-keygen', '-A'):
+            raise RuntimeError('key generation failed')
+        # Queue the start without waiting on units ordered after this updater.
+        if not call('systemctl', 'start', '--no-block', 'ssh.service'):
+            raise RuntimeError('could not queue SSH')
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        print('AV_Banger: SSH recovery failed. Check SSH in local setup option 3.', file=sys.stderr)
+
+
+def seed_meteor(root, sbdata):
+    """Seed the RC4 demo on RC3 without overwriting existing media."""
+    seed = root / 'usr/local/libexec/avb-meteor-seed'
+    if not seed.is_file():
+        return
+    with zipfile.ZipFile(seed) as z:
+        for entry in z.infolist():
+            name = entry.filename
+            if not re.fullmatch(r'video/042/(bank\.txt|(arena|digits|over|sprites|title)\.png)|'
+                                r'games/METEOR/sfx/(BLAST|DAMAGE|GAMEOVER|LASER)\.wav|'
+                                r'music/202-meteor-defender\.wav', name):
+                raise ValueError('Invalid demo path')
+            path = sbdata / name
+            if path.exists():
+                continue
+            if not path.resolve().is_relative_to(sbdata.resolve()):
+                raise ValueError('Demo path outside data partition')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = z.read(entry)
+            with path.open('xb') as out:
+                out.write(data)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description='Apply a verified AV_Banger update package.')
+    ap.add_argument('package', nargs='?', help='Path to avbanger-update.tar.gz')
+    ap.add_argument('--post-install', action='store_true', help=argparse.SUPPRESS)
+    ap.add_argument('--boot', action='store_true', help='Auto-apply package from /sbdata on boot')
+    ap.add_argument('--rollback', action='store_true', help='Restore previous backup')
+    ap.add_argument('--url', help='HTTPS URL to download avbanger-update.tar.gz')
+    ap.add_argument('--sha256', help='Expected SHA256 hex digest (required with --url)')
+    ap.add_argument('--root', type=Path, default=Path('/'), help=argparse.SUPPRESS)
+    ap.add_argument('--sbdata', type=Path, default=None, help=argparse.SUPPRESS)
+    ap.add_argument('--mounts', type=Path, default=Path('/proc/mounts'), help=argparse.SUPPRESS)
+    ap.add_argument('--allow-arch', action='store_true', help=argparse.SUPPRESS)
+    ap.add_argument('--skip-ldd', action='store_true', help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+
+    root = args.root
+    sbdata = args.sbdata if args.sbdata is not None else (root / 'sbdata')
+    if root == Path('/') and os.geteuid() != 0:
+        print('Run with sudo: sudo avb-update ...', file=sys.stderr)
+        return 1
+
+    if args.rollback:
+        return rollback(root, sbdata, args.mounts)
+
+    if args.boot or args.post_install:
+        if args.post_install:
+            try:
+                seed_meteor(root, sbdata)
+            except (OSError, ValueError, zipfile.BadZipFile) as exc:
+                print(f'Optional demo unavailable: {exc}', file=sys.stderr)
+        if root == Path('/'):
+            try:
+                subprocess.run(['/usr/local/libexec/avb-bootlog', '--install'],
+                               timeout=8, check=False, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if root == Path('/'):
+            recover_missing_ssh_keys(root)
+            start_usb_watch(root)
+        if args.post_install:
+            return 0
+        pkg = find_boot_package(sbdata)
+        if not pkg:
+            return 0
+        return apply_package(pkg, root, sbdata, boot_mode=True, allow_arch=args.allow_arch, skip_ldd=args.skip_ldd, mounts_path=args.mounts)
+
+    if args.url:
+        if not args.sha256:
+            print('ERROR: --sha256 is required with --url', file=sys.stderr)
+            return 1
+        with tempfile.TemporaryDirectory(prefix='avb-dl.') as td:
+            dl = Path(td) / 'avbanger-update.tar.gz'
+            try:
+                download_https(args.url, args.sha256, dl)
+            except Exception as e:
+                print(f'ERROR: Download failed: {e}', file=sys.stderr)
+                return 1
+            return apply_package(dl, root, sbdata, boot_mode=False, allow_arch=args.allow_arch, skip_ldd=args.skip_ldd, mounts_path=args.mounts)
+
+    if not args.package:
+        ap.print_help(sys.stderr)
+        return 2
+    pkg = Path(args.package)
+    if not pkg.is_file():
+        print(f'ERROR: Package not found: {pkg}', file=sys.stderr)
+        return 1
+    return apply_package(pkg, root, sbdata, boot_mode=False, allow_arch=args.allow_arch, skip_ldd=args.skip_ldd, mounts_path=args.mounts)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

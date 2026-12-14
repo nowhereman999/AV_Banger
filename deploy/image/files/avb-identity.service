@@ -1,0 +1,11 @@
+[Unit]
+Description=AV_Banger first-boot device identity
+After=local-fs.target
+Before=NetworkManager.service avahi-daemon.service cocomixer.service avbvideo.service
+ConditionPathExists=!/var/lib/avbanger/identity-ready
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/avb-identity
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

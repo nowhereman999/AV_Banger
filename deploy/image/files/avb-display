@@ -1,0 +1,10 @@
+#!/bin/bash
+# GPL-2.0-or-later. Root maintenance actions; console still requires normal login.
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo "Use sudo avb-display console or sudo avb-display mirror"; exit 1; }
+[[ $# == 1 ]] || exit 2
+case "$1" in
+ console) systemctl stop avbvideo.service; systemctl start getty@tty2.service; chvt 2;;
+ mirror) chvt 1; systemctl start avbvideo.service;;
+ *) echo 'Usage: sudo avb-display {console|mirror}'; exit 2;;
+esac

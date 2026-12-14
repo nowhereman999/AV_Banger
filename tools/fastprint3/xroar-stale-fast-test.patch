@@ -1,0 +1,46 @@
+--- a/src/coco3.c
++++ b/src/coco3.c
+@@ -145,7 +145,7 @@
+ 	unsigned tx_bit, rx_bits;
+ 	uint8_t tx_byte;
+ 	unsigned rx_shift, baud, link_baud, rate_match, rate_token;
+-	bool rate_after_reply, basic_ready, slow_armed, have_pending_38400;
++	bool test_stale_fast, test_exit_reply, rate_after_reply, basic_ready, slow_armed, have_pending_38400;
+ 	uint8_t pending_38400;
+ 	event_ticks low_since, start_tick;
+ 	event_ticks edge_t[64];
+@@ -351,7 +351,7 @@
+ 		event_queue_dt(&s->slow_600, t600 / 2 + 9 * t600);
+ 	}
+ 	if (s->tx_level && !high) s->low_since = event_current_tick;
+-	if (!s->tx_level && high && event_current_tick-s->low_since >= EVENT_MS(18)) {
++	if (!s->test_stale_fast && !s->tx_level && high && event_current_tick-s->low_since >= EVENT_MS(18)) {
+ 		s->baud=38400; s->link_baud=38400; s->rate_match=0; s->rate_after_reply=false;
+ 		s->basic_ready=false;
+ 		serial_cancel_slow(s);
+@@ -368,6 +368,7 @@
+ static void serial_drive_rx(void *sptr) {
+ 	struct serial_jack *s = sptr;
+ 	if (!s->rx_bits) {
++        if(s->test_exit_reply) { s->baud=38400; s->link_baud=38400; s->test_stale_fast=false; s->test_exit_reply=false; }
+ 		if (s->rate_after_reply) { s->baud=115200; s->link_baud=115200; s->rate_after_reply=false; }
+ 		uint8_t byte;
+ 		ssize_t n = recv(s->fd, &byte, 1, MSG_DONTWAIT);
+@@ -403,6 +404,7 @@
+ 	if (copy < 0) return NULL;
+ 	struct serial_jack *s = xmalloc(sizeof(*s));
+ 	*s = (struct serial_jack){ .fd = copy, .baud = 38400, .link_baud = 38400, .pia = pia, .tx_level = true };
++    if(getenv("AVB_TEST_STALE_FAST") && !strcmp(getenv("AVB_TEST_STALE_FAST"),"1")) { s->baud=s->link_baud=115200; s->test_stale_fast=true; }
+ 	event_init(&s->tx_sample, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_sample_tx, s));
+ 	event_init(&s->rx_edge, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_drive_rx, s));
+ 	event_init(&s->slow_9600, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_try_9600, s));
+--- a/src/av_baud.inc
++++ b/src/av_baud.inc
+@@ -9,6 +9,7 @@
+ 	static unsigned exit_match;
+ 	if (b == exit_ack[exit_match]) ++exit_match; else exit_match = b == exit_ack[0];
+ 	if (exit_match == sizeof exit_ack) {
++        if(s->test_stale_fast) s->test_exit_reply=true;
+ 		const char *e = getenv("AVB_TEST_SKIP_RATE_ACKS");
+ 		skip = e ? atoi(e) : 0; exit_match = 0;
+ 	}

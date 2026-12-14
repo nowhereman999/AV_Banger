@@ -1,0 +1,4 @@
+# Sample sprite bank for BASIC SPRITE/MOVE/ANIM (CC0).
+mode 2
+sheet 0 hero.png 16x16
+font 0 builtin

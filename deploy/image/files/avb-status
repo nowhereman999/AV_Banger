@@ -1,0 +1,16 @@
+#!/bin/sh
+# Read-only acceptance data; unit activation is NOT a hardware-ready measurement.
+printf 'AV_Banger image revision: '; cat /usr/share/avbanger/SOURCE_REVISION
+printf 'Board: '; tr -d '\000' </proc/device-tree/model; printf '\n'
+uname -r
+systemd-analyze
+systemctl show cocomixer avbvideo -p ActiveState -p ExecMainStartTimestampMonotonic
+printf '\nUSB tree:\n'; lsusb -t
+printf '\nPatched USB recovery parameter:\n'
+if test -e /sys/module/usbserial/parameters/rx_stall_inject; then
+ cat /sys/module/usbserial/parameters/rx_stall_inject
+else
+ echo 'NOT PRESENT: stock USB modules; USB soak qualification pending'
+fi
+printf '\nFailed units:\n'; systemctl --failed --no-pager
+printf '\nRecent application logs:\n'; journalctl -u cocomixer -u avbvideo -n 35 --no-pager

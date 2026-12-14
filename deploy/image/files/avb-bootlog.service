@@ -1,0 +1,22 @@
+[Unit]
+Description=AV_Banger bounded boot diagnostics (optional)
+DefaultDependencies=no
+After=local-fs.target systemd-journald.service
+Conflicts=shutdown.target
+Before=shutdown.target
+ConditionPathIsMountPoint=/boot/firmware
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/avb-bootlog
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=48M
+RuntimeMaxSec=240
+TimeoutStopSec=3
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=sysinit.target

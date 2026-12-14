@@ -1,0 +1,175 @@
+#!/usr/bin/python3
+# GPL-2.0-or-later. Bounded diagnostic summaries; never copy raw provisioning logs.
+import argparse, collections, fcntl, json, os, re, stat
+import subprocess, sys, time
+from pathlib import Path
+
+UNIT = '[Unit]\nDescription=AV_Banger bounded boot diagnostics (optional)\nDefaultDependencies=no\nAfter=local-fs.target systemd-journald.service\nConflicts=shutdown.target\nBefore=shutdown.target\nConditionPathIsMountPoint=/boot/firmware\n\n[Service]\nType=simple\nExecStart=/usr/local/libexec/avb-bootlog\nNice=15\nIOSchedulingClass=idle\nCPUQuota=10%\nMemoryMax=48M\nRuntimeMaxSec=240\nTimeoutStopSec=3\nStandardOutput=null\nStandardError=journal\n\n[Install]\nWantedBy=sysinit.target\n'
+LIMIT = 32 * 1024
+TIMES = (0, 15, 60, 180)
+FILES = {'boot-id', '.pending'} | {f'snapshot-{n}.json' for n in range(4)}
+UNITS = ('ssh.service', 'ssh.socket', 'sshd-keygen.service', 'regenerate_ssh_host_keys.service',
+         'kernel-command-line.service', 'avb-identity.service', 'avb-setup.service',
+         'cocomixer.service', 'avbvideo.service', 'avb-edid-recovery.service')
+PROGRAMS = ('/usr/local/libexec/avb-boot-banner', '/usr/local/libexec/avb-imager-firstboot',
+            '/usr/local/libexec/avb-setup', '/usr/local/libexec/avb-launch',
+            '/opt/avbanger/avbangerd', '/opt/avbanger/avbvideo')
+CATEGORIES = {
+ 'ssh_no_host_keys': r'no hostkeys available|could not load host key',
+ 'permission_denied': r'permission denied|PermissionError',
+ 'exec_failed': r'failed at step EXEC|203/EXEC|exec format error',
+ 'out_of_memory': r'out of memory|oom-kill|killed process',
+ 'storage_error': r'EXT4-fs error|I/O error|Buffer I/O|mmc.*(?:error|timeout)',
+ 'undervoltage': r'under.?voltage',
+ 'invalid_edid': r'EDID.*(?:invalid|checksum|BAD)',
+ 'display_failed': r'(?:DRM|kmsdrm|EGL|SDL|display).*(?:failed|error|unavailable)',
+ 'serial_failed': r'(?:uart|serial).*(?:failed|unavailable|timeout)',
+ 'dependency_failed': r'dependency failed',
+}
+
+def run(args):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=2)
+        return p.stdout if p.returncode == 0 else ''
+    except (OSError, subprocess.TimeoutExpired): return ''
+
+def classify(raw):
+    counts = collections.Counter()
+    # Deliberately emit categories, never raw messages, IDs, paths or command lines.
+    for line in raw.splitlines():
+        try: message = json.loads(line).get('MESSAGE', '')
+        except (ValueError, AttributeError): continue
+        if not isinstance(message, str): continue
+        for category, pattern in CATEGORIES.items():
+            if re.search(pattern, message, re.I): counts[category] += 1
+    return dict(counts)
+
+def safe_state(raw):
+    out = {}
+    for line in raw.splitlines():
+        key, sep, value = line.partition('=')
+        if sep and key in ('ActiveState','SubState','Result','ExecMainCode','ExecMainStatus'):
+            if re.fullmatch(r'[a-zA-Z0-9_-]{1,40}', value): out[key] = value
+    return out
+
+def collect(root=Path('/'), runner=run):
+    def local(path): return root / path.lstrip('/')
+    report = {'format':2, 'privacy':'Summaries only; raw journal, credentials and network identifiers excluded.',
+              'uptime_seconds':round(time.monotonic()), 'units':{}, 'programs':{}}
+    p=local('/usr/share/avbanger/IMAGE_RECIPE_REVISION')
+    if p.is_file():
+        value=p.read_text()[:80].strip()
+        if re.fullmatch('[0-9a-f]{7,40}', value): report['release_revision']=value
+    p=local('/proc/device-tree/model')
+    if p.is_file():
+        value=p.read_bytes()[:100].rstrip(b'\0').decode('ascii','ignore')
+        if re.fullmatch(r'Raspberry Pi [A-Za-z0-9 .+-]+',value): report['model']=value
+    for path in PROGRAMS:
+        try:
+            info=local(path).stat()
+            report['programs'][path]={'mode':f'{stat.S_IMODE(info.st_mode):04o}',
+                                     'executable':bool(info.st_mode & 0o111)}
+        except OSError: report['programs'][path]={'missing':True}
+    for name in UNITS:
+        report['units'][name]=safe_state(runner(['systemctl','show',name,'--no-pager',
+          '--property=ActiveState,SubState,Result,ExecMainCode,ExecMainStatus']))
+    args=['journalctl','-b','--no-pager','-o','json','-n','160']
+    for name in UNITS: args += ['-u',name]
+    report['service_error_categories']=classify(runner(args))
+    report['kernel_error_categories']=classify(runner(['journalctl','-b','-k','--no-pager','-o','json','-n','160']))
+    enabled=runner(['systemctl','is-enabled','ssh.service']).strip() == 'enabled'
+    state=report['units']['ssh.service'].get('ActiveState','unknown')
+    report['ssh']={'enabled':enabled, 'active':state=='active',
+        'host_keys_present':any(local('/etc/ssh').glob('ssh_host_*_key'))}
+    if enabled and state=='failed':
+        report['ssh']['warning']='SSH failed to start. Check local setup option 3.'
+    report['storage']={}
+    for target in ('/','/boot/firmware','/sbdata'):
+        try:
+            v=os.statvfs(local(target))
+            report['storage'][target]={'free_bytes':v.f_bavail*v.f_frsize,
+              'read_only':bool(v.f_flag & os.ST_RDONLY)}
+        except OSError: report['storage'][target]={'unavailable':True}
+    return report
+
+def validate_dir(directory):
+    if directory.is_symlink() or not directory.is_dir(): raise OSError('Unsafe log directory')
+    for p in directory.iterdir():
+        if p.name not in FILES or p.is_symlink() or not p.is_file():
+            raise OSError('Unexpected contents; preserve without writing')
+
+def prepare(boot, boot_id):
+    if not re.fullmatch(r'[0-9a-f-]{36}',boot_id): raise ValueError('Invalid boot id')
+    if (boot/'AVB_NO_BOOT_LOGS').exists(): return None
+    v=os.statvfs(boot)
+    if v.f_bavail*v.f_frsize < 2*1024*1024: return None
+    directory=boot/'AVB_BOOT_LOGS'
+    if directory.is_symlink(): raise OSError('Unsafe log directory')
+    directory.mkdir(exist_ok=True)
+    for p in directory.iterdir():
+        if p.name not in ('boot-1','boot-2','boot-3'): raise OSError('Unexpected directory contents')
+        validate_dir(p)
+    current=directory/'boot-1'
+    if current.exists() and (current/'boot-id').exists() and (current/'boot-id').read_text()==boot_id:
+        return current
+    oldest=directory/'boot-3'
+    if oldest.exists():
+        for p in oldest.iterdir(): p.unlink()
+        oldest.rmdir()
+    for n in (2,1):
+        p=directory/f'boot-{n}'
+        if p.exists():p.rename(directory/f'boot-{n+1}')
+    current.mkdir();(current/'boot-id').write_text(boot_id)
+    return current
+
+def write_snapshot(directory, n, report):
+    if n not in range(4):raise ValueError('Invalid snapshot number')
+    validate_dir(directory)
+    payload=(json.dumps(report,indent=2)+'\n').encode()
+    if len(payload)>LIMIT:raise ValueError('Snapshot too large')
+    # Fixed temporary filename keeps interrupted writes bounded.
+    p=directory/'.pending'
+    with p.open('wb') as f:
+        f.write(payload);f.flush();os.fsync(f.fileno())
+    os.replace(p,directory/f'snapshot-{n}.json')
+
+def capture(boot=Path('/boot/firmware'), root=Path('/'), times=TIMES):
+    # The log is optional. Full/read-only media, missing tools and all I/O errors
+    # stop capture without propagating failure into appliance startup.
+    try:
+        boot_id=(root/'proc/sys/kernel/random/boot_id').read_text().strip()
+        directory=prepare(boot,boot_id)
+        if directory is None or (directory/'snapshot-3.json').exists():return
+        start=time.monotonic()
+        for n,delay in enumerate(times):
+            time.sleep(max(0,start+delay-time.monotonic()))
+            write_snapshot(directory,n,collect(root))
+    except Exception:
+        print('AV_Banger boot diagnostics unavailable; startup continues.',file=sys.stderr)
+
+def install(root=Path('/')):
+    # Supports older updater allowlists: only the ordinary helper is shipped.
+    # The updated updater calls this on its next boot, before checking packages.
+    d=root/'etc/systemd/system';d.mkdir(parents=True,exist_ok=True)
+    p=d/'avb-bootlog.service'
+    if p.is_symlink():raise OSError('Refusing service symlink')
+    changed=not p.exists() or p.read_text()!=UNIT
+    if changed:p.write_text(UNIT);p.chmod(0o644)
+    wants=d/'sysinit.target.wants';wants.mkdir(exist_ok=True)
+    link=wants/'avb-bootlog.service'
+    if not link.is_symlink() and not link.exists():link.symlink_to('../avb-bootlog.service');changed=True
+    if root==Path('/'):
+        if changed:run(['systemctl','daemon-reload'])
+        run(['systemctl','start','--no-block','avb-bootlog.service'])
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--install',action='store_true')
+    a=p.parse_args()
+    try:
+        if a.install:install()
+        else:
+            with open('/run/avb-bootlog.lock','w') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                capture()
+    except Exception:print('AV_Banger boot diagnostics unavailable; startup continues.',file=sys.stderr)

@@ -1,0 +1,13 @@
+[Unit]
+Description=AV_Banger /sbdata media seed
+After=local-fs.target
+Before=cocomixer.service avbvideo.service smbd.service
+ConditionPathIsDirectory=/sbdata
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/avb-sbdata-seed
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

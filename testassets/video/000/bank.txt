@@ -1,0 +1,4 @@
+# AV_Banger original test art (CC0). The private Knight test uses its own bank.
+mode 2
+image 0 shield.png
+font 0 builtin

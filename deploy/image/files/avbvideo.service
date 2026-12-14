@@ -1,0 +1,14 @@
+[Unit]
+Description=AV_Banger direct HDMI renderer
+Requires=avb-identity.service
+Wants=cocomixer.service
+After=local-fs.target avb-identity.service cocomixer.service
+[Service]
+User=avb
+SupplementaryGroups=video render
+Environment=SDL_VIDEODRIVER=kmsdrm
+ExecStart=/opt/avbanger/avbvideo --bank /sbdata/video
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

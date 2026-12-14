@@ -1,0 +1,75 @@
+#!/usr/bin/python3
+# GPL-2.0-or-later. USB-first prototype; GPIO support is not yet Pi4/5-qualified.
+import glob
+import os
+from pathlib import Path
+import time
+
+
+def hdmi_pcm(root=Path('/proc/asound')):
+    """Prefer a vc4 HDMI card whose display advertises audio; use stable ALSA IDs."""
+    candidates = []
+    for card in sorted(root.glob('card[0-9]*')):
+        try:
+            ident = (card / 'id').read_text().strip()
+        except OSError:
+            continue
+        if ident not in ('vc4hdmi', 'vc4hdmi0', 'vc4hdmi1'):
+            continue
+        connected = False
+        for eld in card.glob('eld*'):
+            try:
+                fields = dict(line.split(None, 1) for line in eld.read_text().splitlines()
+                              if len(line.split(None, 1)) == 2)
+                connected |= int(fields.get('sad_count', '0')) > 0
+            except (OSError, ValueError):
+                pass
+        candidates.append((not connected, ident))
+    if candidates:
+        return 'hdmi:CARD=' + min(candidates)[1] + ',DEV=0'
+    return None
+
+
+def analogue_pcm(root=Path('/proc/asound')):
+    """Output 0 is the built-in jack, never an accidentally renumbered HDMI card."""
+    for card in sorted(root.glob('card[0-9]*')):
+        try:
+            ident = (card / 'id').read_text().strip()
+        except OSError:
+            continue
+        if 'headphones' in ident.lower():
+            return 'plughw:CARD=' + ident + ',DEV=0'
+    # Pi 5 has no analogue jack. A null primary keeps the mixer clock alive.
+    return 'null'
+
+
+def main():
+    announced = False
+    while True:
+        ports = sorted(glob.glob('/dev/serial/by-id/*')) or sorted(
+            glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*'))
+        if ports:
+            break
+        if not announced:
+            print('AV_Banger: waiting for a USB serial adapter', flush=True)
+            announced = True
+        time.sleep(1)
+    # The USB check is only a startup gate. Setting AVB_SERIAL here would
+    # pin -d auto to a stale device after a swap. Respect explicit overrides.
+    os.environ.setdefault('AVB_ALLOW_POWER', '1')
+    # sound.target need not mean ALSA card registration has completed.
+    pcm = hdmi_pcm()
+    for _ in range(20):
+        if pcm:
+            break
+        time.sleep(0.1)
+        pcm = hdmi_pcm()
+    hdmi = '8:' + pcm if pcm else 'off'
+    print('AV_Banger: HDMI audio ' + (pcm or 'unavailable; restart cocomixer after enabling HDMI audio'), flush=True)
+    os.execv('/opt/avbanger/avbangerd', [
+        'avbangerd', '-d', 'auto', '-b', '38400', '-D', analogue_pcm(),
+        '-B', '/sbdata', '-S', '30', '-K', '-X', '1', '-v', 'on', '-H', hdmi])
+
+
+if __name__ == '__main__':
+    main()

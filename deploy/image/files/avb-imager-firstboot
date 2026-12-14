@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+# GPL-2.0-or-later. Apply Imager's systemd script using the existing Pi OS tools.
+from pathlib import Path
+import configparser, os, pwd, subprocess, tempfile
+
+def adapt_script(text):
+    # Imager 2.0.12 emits legacy /boot cleanup paths. Do not rewrite user data:
+    # replace only these complete generated control lines, requiring one each.
+    replacements={
+        'set +e':'set -e',
+        'rm -f /boot/firstrun.sh':': # AV_Banger performs cleanup after validation',
+        "sed -i 's| systemd.run.*||g' /boot/cmdline.txt":': # AV_Banger preserves unrelated boot arguments',
+    }
+    lines=text.splitlines()
+    if not lines or lines[0] != '#!/bin/sh':
+        raise ValueError('Unsupported Imager first-run script header')
+    for old,new in replacements.items():
+        if lines.count(old)!=1:raise ValueError('Unsupported Imager first-run script structure')
+        lines[lines.index(old)]=new
+    return '\n'.join(lines)+'\n'
+
+def enable_configured_wifi(root):
+    # Pi OS can ship WirelessEnabled=false. Imager writes the profile but does
+    # not enable this saved NetworkManager radio state. Change it only when
+    # the generated profile actually configures Wi-Fi, before the next boot.
+    profile=root/'etc/NetworkManager/system-connections/preconfigured.nmconnection'
+    if not profile.is_file():return
+    config=configparser.ConfigParser(interpolation=None)
+    config.read_string(profile.read_text())
+    if config.get('connection','type',fallback='') not in ('wifi','802-11-wireless'):return
+    if not config.get('wifi','ssid',fallback=''):return
+    target=root/'var/lib/NetworkManager/NetworkManager.state'
+    state=configparser.ConfigParser(interpolation=None);state.optionxform=str
+    if target.exists():state.read_string(target.read_text())
+    if not state.has_section('main'):state.add_section('main')
+    state.set('main','WirelessEnabled','true')
+    target.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix='.avb-radio-',dir=target.parent)
+    try:
+        with os.fdopen(fd,'w') as output:
+            state.write(output,space_around_delimiters=False)
+            output.flush();os.fsync(output.fileno())
+        os.replace(name,target)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+def account_ready():
+    try: owner=pwd.getpwuid(1000)
+    except KeyError:return False
+    if owner.pw_shell not in ('/bin/bash','/bin/sh','/usr/bin/bash'):return False
+    # userconf disables this only after applying the owner account.
+    r=subprocess.run(['systemctl','is-enabled','userconfig.service'],capture_output=True,text=True)
+    return r.stdout.strip()=='disabled'
+
+def prepare_ssh(root, runner):
+    # Imager has already chosen the authentication policy and enabled the unit.
+    # The image has an empty machine-id, so ConditionFirstBoot may skip both
+    # distribution key generators. Never enable access on the owner's behalf.
+    if not (root/'etc/systemd/system/multi-user.target.wants/ssh.service').is_symlink():
+        return
+    (root/'run/sshd').mkdir(mode=0o755, parents=True, exist_ok=True)
+    for cmd in (['/usr/bin/ssh-keygen','-A'], ['/usr/sbin/sshd','-t']):
+        runner(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def apply(root=Path('/'), runner=subprocess.run, validator=account_ready):
+    boot=root/'boot/firmware'; state=root/'var/lib/avbanger'
+    source=boot/'firstrun.sh'; ready=state/'imager-ready'
+    state.mkdir(parents=True,exist_ok=True)
+    if ready.exists() and not source.exists():return
+    if ready.exists():ready.unlink()
+    script=adapt_script(source.read_text())
+    runtime=root/'run';runtime.mkdir(exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix='avb-imager-',dir=runtime)
+    try:
+        with os.fdopen(fd,'w') as f:f.write(script)
+        # The log may contain tool diagnostics. Never print its contents or secrets
+        # on HDMI; retain it root-only for diagnosis if a provisioning step fails.
+        log=state/'imager-setup.log'
+        with os.fdopen(os.open(log,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w') as output:
+            os.chmod(log,0o600)
+            runner(['/bin/sh',name],stdout=output,stderr=subprocess.STDOUT,check=True)
+        enable_configured_wifi(root)
+        if not validator():raise RuntimeError('Owner account configuration did not complete')
+        prepare_ssh(root, runner)
+        ready.write_text('1\n');os.sync()
+        (state/'imager-fallback').unlink(missing_ok=True)
+        clear_request(root)
+
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+def clear_request(root):
+    boot=root/'boot/firmware'
+    cmdline=boot/'cmdline.txt'
+    tokens=[t for t in cmdline.read_text().split()
+            if not t.startswith(('systemd.run=','systemd.run_success_action=','systemd.run_failure_action='))
+            and t!='systemd.unit=kernel-command-line.target']
+    cmdline.write_text(' '.join(tokens)+'\n')
+    (boot/'firstrun.sh').unlink(missing_ok=True)
+    os.sync()
+
+def firstboot(root=Path('/'), runner=subprocess.run, validator=account_ready):
+    if not (root/'boot/firmware/firstrun.sh').exists():
+        if (root/'var/lib/avbanger/imager-ready').exists():return True
+        return fallback(root)
+    try:
+        apply(root,runner,validator)
+        return True
+    except (ValueError,RuntimeError,configparser.Error,subprocess.CalledProcessError):
+        return fallback(root)
+
+def fallback(root):
+    state=root/'var/lib/avbanger';state.mkdir(parents=True,exist_ok=True)
+    (state/'imager-ready').unlink(missing_ok=True)
+    (state/'imager-fallback').write_text('Imager setup incomplete; finish configuration locally.\n')
+    # Remove the one-shot request so reboot enters the regular userconf/menu flow.
+    # Already-applied hostname, account, network and key settings remain untouched.
+    clear_request(root)
+    return False
+
+if __name__=='__main__':
+    banner=Path('/usr/local/libexec/avb-boot-banner')
+    def show(title,detail):
+        if banner.is_file():subprocess.run([str(banner),title,detail],check=False)
+    show('First-Time Setup','Applying your Raspberry Pi Imager settings (account, Wi-Fi, SSH)...')
+    print('AV_Banger: Applying Raspberry Pi Imager settings. Keep power connected.',flush=True)
+    try:configured=firstboot()
+    except Exception:
+        show('SETUP STOPPED','Could not safely finish provisioning. Check storage and logs.')
+        print('AV_Banger: SETUP STOPPED. Could not safely finish provisioning. Check storage and logs.',flush=True)
+        raise SystemExit(1)
+    if configured:
+        show('First-Time Setup Complete','Settings saved! Rebooting into AV_Banger automatically...')
+        print('AV_Banger: Configuration complete. Rebooting automatically.',flush=True)
+    else:
+        show('First-Time Setup','Imager setup incomplete. Rebooting into local text setup...')
+        print('AV_Banger: Imager setup incomplete. Rebooting into local text setup.',flush=True)
+        print('Settings already applied are preserved. Diagnostic log is administrator-only.',flush=True)

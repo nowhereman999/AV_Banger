@@ -1,0 +1,12 @@
+#!/bin/sh
+# GPL-2.0-or-later.
+# BCM43430 on Pi 3B + 6.18 falsely advertises working external SAE support.
+# A command-line parameter wins over vendor modprobe.d options irrespective of
+# filename ordering. Other boards/kernels retain their vendor defaults.
+model=$(tr -d '\000' < /proc/device-tree/model 2>/dev/null || true)
+case "$model:$(uname -r)" in
+ 'Raspberry Pi 3 Model B Rev '*:6.18.*)
+  exec /sbin/modprobe --ignore-install brcmfmac "$@" feature_disable=0x2282000
+  ;;
+ *) exec /sbin/modprobe --ignore-install brcmfmac "$@" ;;
+esac

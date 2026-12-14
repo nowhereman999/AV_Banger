@@ -1,0 +1,11 @@
+--- a/src/dragon/legacy_serial.inc
++++ b/src/dragon/legacy_serial.inc
+@@ -137,7 +137,7 @@
+  /* Test only: collect a mirror ACK synchronously, then schedule its first
+   * start edge relative to the request checksum stop-bit sample. Host thread
+   * scheduling no longer hides early replies behind the 1ms socket poll. */
+- if(getenv("AVB_TEST_REPLY_CYCLES") && s->link_baud==57600) {
++ if(getenv("AVB_TEST_REPLY_CYCLES") && s->link_baud==38400) {
+   if(!s->fast_n && byte!=0x7e) return;
+   s->fast_frame[s->fast_n++]=byte;
+   if(s->fast_n>=2 && s->fast_n==(unsigned)s->fast_frame[1]+4) {

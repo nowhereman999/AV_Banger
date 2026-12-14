@@ -1,0 +1,35 @@
+#!/bin/bash
+# GPL-2.0-or-later. Optional read-only Linux root (overlayfs) toggle for 3-partition exFAT /sbdata images.
+# /sbdata stays writable on its own exFAT partition while the 3 GiB Linux OS root can be locked read-only.
+set -euo pipefail
+
+case "${1:-status}" in
+ status)
+  root_fs="$(findmnt -n -o FSTYPE / 2>/dev/null || echo unknown)"
+  data_fs="$(findmnt -n -o FSTYPE /sbdata 2>/dev/null || echo unmounted)"
+  if [[ "$root_fs" == overlay* ]]; then
+   echo "Linux OS root (/): READ-ONLY (overlayfs)"
+  else
+   echo "Linux OS root (/): WRITABLE ($root_fs)"
+  fi
+  echo "Media drive (/sbdata): $data_fs"
+  ;;
+ enable)
+  [[ $EUID == 0 ]] || { echo 'Run with sudo: sudo avb-ro-root enable' >&2; exit 1; }
+  data_fs="$(findmnt -n -o FSTYPE /sbdata 2>/dev/null || true)"
+  [[ "$data_fs" == exfat ]] || { echo 'Refusing to enable overlayfs: /sbdata is not mounted on its own exFAT partition.' >&2; exit 1; }
+  command -v raspi-config >/dev/null || { echo 'raspi-config is required to enable overlayfs.' >&2; exit 1; }
+  raspi-config nonint enable_overlayfs
+  echo 'Read-only OS root enabled for next boot (/sbdata remains writable). Reboot to activate.'
+  ;;
+ disable)
+  [[ $EUID == 0 ]] || { echo 'Run with sudo: sudo avb-ro-root disable' >&2; exit 1; }
+  command -v raspi-config >/dev/null || { echo 'raspi-config is required to disable overlayfs.' >&2; exit 1; }
+  raspi-config nonint disable_overlayfs
+  echo 'Writable OS root restored for next boot. Reboot to activate.'
+  ;;
+ *)
+  echo 'Usage: sudo avb-ro-root {status|enable|disable}' >&2
+  exit 2
+  ;;
+esac

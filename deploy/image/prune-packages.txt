@@ -1,0 +1,21 @@
+# Omit optional development/desktop/remote-cloud tools from the Lite base.
+build-essential
+manpages-dev
+gdb
+pkg-config
+strace
+rpi-connect-lite
+python3-venv
+python3-gpiozero
+python3-rpi-lgpio
+python3-spidev
+python3-smbus2
+v4l-utils
+libmtp-runtime
+ntfs-3g
+udisks2
+rpi-update
+ssh-import-id
+cifs-utils
+rpicam-apps-lite
+mkvtoolnix

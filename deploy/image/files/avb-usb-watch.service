@@ -1,0 +1,19 @@
+[Unit]
+Description=AV_Banger USB serial receive stall recovery
+After=cocomixer.service
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/modprobe usbmon
+ExecStart=/usr/local/libexec/avb-usb-watch
+Restart=on-failure
+RestartSec=10
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+LimitCORE=0
+MemoryMax=48M
+RestrictAddressFamilies=AF_UNIX
+[Install]
+WantedBy=multi-user.target

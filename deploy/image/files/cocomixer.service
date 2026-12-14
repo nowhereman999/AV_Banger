@@ -1,0 +1,23 @@
+[Unit]
+Description=AV_Banger serial audio and video
+After=local-fs.target sound.target avb-identity.service
+Requires=avb-identity.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+[Service]
+Type=simple
+User=avb
+Group=audio
+SupplementaryGroups=dialout input video render
+WorkingDirectory=/opt/avbanger
+Environment=AVB_LINK115200=1
+Environment=HOME=/var/lib/avbanger
+ExecStart=/usr/local/libexec/avb-launch
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+Nice=-10
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+[Install]
+WantedBy=multi-user.target

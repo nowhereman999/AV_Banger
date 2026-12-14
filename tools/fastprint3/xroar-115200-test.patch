@@ -1,0 +1,5 @@
+--- a/src/coco3.c
++++ b/src/coco3.c
+@@ -328 +328 @@
+-		if (s->slow_armed && held >= (SERIAL_LINK_TICKS * 7) / 2
++		if (s->link_baud == 38400 && s->slow_armed && held >= (SERIAL_LINK_TICKS * 7) / 2

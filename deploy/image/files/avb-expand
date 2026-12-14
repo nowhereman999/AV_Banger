@@ -1,0 +1,160 @@
+#!/bin/sh
+# GPL-2.0-or-later. initramfs: grow lean root ext4 and create exFAT AVBANGER /sbdata partition.
+# initramfs library functions use optional unset variables; do not enable nounset.
+case "${1:-}" in prereqs) exit 0;; esac
+case " $(cat /proc/cmdline) " in *' avb.expand=1 '*) ;; *) exit 0;; esac
+export LC_ALL=C
+. /scripts/functions
+. /scripts/local
+exec >/dev/console 2>&1
+
+UI_ACTIVE=0
+init_ui() {
+ UI_ACTIVE=1
+ # Clear screen and pin rows 1-5 at the top while tool output scrolls below row 6.
+ printf '\033[2J\033[H\033[6;r\033[6;1H'
+}
+banner() {
+ step_label="$1"
+ step_desc="$2"
+ if [ "$UI_ACTIVE" = 1 ]; then
+  printf '\033[s\033[1;1H'
+  printf '\033[1;37;44m %s\033[K\033[0m\n' "AV_Banger First-Time Setup  --  $step_label"
+  printf '\033[1;33;44m %s\033[K\033[0m\n' "$step_desc"
+  printf '\033[0;37;44m %s\033[K\033[0m\n' 'Keep power connected until setup completes.'
+  printf '\033[1;34m================================================================\033[K\033[0m\n'
+  printf '\033[2K'
+  printf '\033[u\033[2;37m'
+ fi
+ printf '\nAV_Banger first boot [%s]: %s\n' "$step_label" "$step_desc"
+}
+end_ui() {
+ if [ "$UI_ACTIVE" = 1 ]; then
+  printf '\033[0m\033[r\033[7;1H'
+  UI_ACTIVE=0
+ fi
+}
+say() { printf '\nAV_Banger first boot: %s\n' "$*"; }
+fail() {
+ banner 'STOPPED' "Setup could not finish: $*"
+ end_ui
+ printf '\033[1;31m\nAV_Banger first boot STOPPED: %s\033[0m\n' "$*"
+ say 'Storage setup did not complete. AV_Banger will not start.'
+ if command -v save_trace >/dev/null 2>&1; then save_trace || say 'Could not save diagnostics to boot partition.'; fi
+ say 'Photograph these messages. Use poweroff in the recovery shell before removing the card.'
+ while :; do panic "AV_Banger storage setup failed: $*"; done
+}
+check_fs() {
+ run_observed "fsck-$check_stage" e2fsck -f -p -C 0 "$DEV"
+ result=$?
+ case "$result" in 0|1) return 0;; *) fail "Filesystem check returned $result; no further expansion attempted.";; esac
+}
+
+init_ui
+banner 'Starting' 'Locating your microSD card and checking initial layout...'
+local_device_setup "$ROOT" 'root file system'
+[ -b "$DEV" ] || fail 'Root device not found.'
+# Never resize a mounted filesystem; this is the essential first-boot invariant.
+if awk -v dev="$DEV" '$1==dev {found=1} END {exit !found}' /proc/mounts; then
+ fail 'Root is already mounted; refusing online expansion.'
+fi
+[ "$(blkid -s TYPE -o value "$DEV")" = ext4 ] || fail 'Root is not ext4.'
+parent=$(lsblk -no PKNAME "$DEV")
+[ -n "$parent" ] || fail 'Cannot identify the card device.'
+disk="/dev/$parent"
+# This image deliberately supports only its own boot/root two-partition initial layout.
+parts=$(lsblk -nrpo NAME,TYPE "$disk" | awk '$2=="part" {print $1}')
+set -- $parts
+[ "$#" = 2 ] && [ "$2" = "$DEV" ] || fail 'Unexpected partition layout; card left unchanged.'
+bootdev="$1"
+. /scripts/avb-expand-diagnostics
+capture initial || fail 'Cannot save initial diagnostics.'
+bytes=$(blockdev --getsize64 "$disk")
+card_gib=$((bytes / 1073741824))
+
+banner 'Step 1/5' "Checking system storage on your ${card_gib} GiB microSD card..."
+check_stage=before
+check_fs
+capture checked || fail 'Cannot save pre-resize diagnostics.'
+
+# Keep root ext4 lean (3 GiB on >=8 GiB cards, 2.5 GiB on smaller cards) and give the rest
+# of the card to partition 3 as an exFAT volume labeled AVBANGER mounted at /sbdata.
+p2_info=$(parted -ms "$disk" unit MiB print 2>/dev/null | awk -F: '$1=="2" {gsub(/MiB/,"",$2); gsub(/MiB/,"",$3); printf "%d %d\n", $2, $3}')
+set -- $p2_info
+p2_start_mib="${1:-}"
+p2_cur_end_mib="${2:-}"
+case "$p2_start_mib:$p2_cur_end_mib" in *[!0-9:]*|:*|*:) fail 'Cannot read root partition geometry.';; esac
+root_size_mib=3072
+if [ "$bytes" -lt 8589934592 ]; then root_size_mib=2560; fi
+root_end_mib=$((p2_start_mib + root_size_mib))
+if [ "$root_end_mib" -lt "$p2_cur_end_mib" ]; then root_end_mib="$p2_cur_end_mib"; fi
+disk_mib=$((bytes / 1048576))
+[ "$((disk_mib - root_end_mib))" -ge 256 ] || fail 'Card is too small for root plus exFAT /sbdata partition.'
+
+banner 'Step 2/5' "Creating your AVBANGER media drive on the microSD card..."
+parted -s "$disk" resizepart 2 "${root_end_mib}MiB" || fail 'Root partition resize failed.'
+parted -s "$disk" mkpart primary ntfs "${root_end_mib}MiB" 100% || fail 'Data partition creation failed.'
+blockdev --rereadpt "$disk" || fail 'Kernel could not reload the partition table.'
+udevadm settle || fail 'Partition device update did not settle.'
+parts=$(lsblk -nrpo NAME,TYPE "$disk" | awk '$2=="part" {print $1}')
+set -- $parts
+[ "$#" = 3 ] && [ "$2" = "$DEV" ] || fail 'New data partition not detected after partition table reload.'
+datadev="$3"
+[ -b "$datadev" ] || fail 'Data partition device node missing.'
+capture partition-grown || fail 'Cannot save partition diagnostics.'
+
+banner 'Step 3/5' 'Expanding and verifying the Pi system partition...'
+run_observed resize resize2fs -p "$DEV" || fail 'Root filesystem expansion failed.'
+capture resized || fail 'Cannot save resize diagnostics.'
+# Stop before writable fsck if resize left primary geometry behind.
+resized_blocks=$(awk '$1=="Block" && $2=="count:" {print $3}' "$trace/resized.primary.txt")
+resized_bytes=$(blockdev --getsize64 "$DEV")
+[ "$((resized_bytes / 4096))" = "$resized_blocks" ] || fail 'Primary filesystem size disagrees after resize; diagnostics saved.'
+check_stage=after
+check_fs
+capture verified || fail 'Cannot save verification diagnostics.'
+header=$(dumpe2fs -h "$DEV" 2>/dev/null) || fail 'Cannot verify root filesystem size.'
+blocks=$(printf '%s\n' "$header" | awk '$1=="Block" && $2=="count:" {print $3}')
+blocksize=$(printf '%s\n' "$header" | awk '$1=="Block" && $2=="size:" {print $3}')
+case "$blocks:$blocksize" in *[!0-9:]*|:*|*:) fail 'Invalid root filesystem size report.';; esac
+[ "$blocks" -gt 0 ] && [ "$blocksize" -gt 0 ] || fail 'Empty root filesystem size report.'
+fsbytes=$((blocks * blocksize))
+partbytes=$(blockdev --getsize64 "$DEV")
+remaining=$((partbytes - fsbytes))
+[ "$remaining" -ge 0 ] && [ "$remaining" -lt "$blocksize" ] || fail 'Root filesystem has not filled partition 2.'
+
+banner 'Step 4/5' 'Formatting your AVBANGER drive (exFAT, readable on Mac & PC)...'
+run_observed mkfs-exfat mkfs.exfat -L AVBANGER "$datadev" || fail 'exFAT format failed.'
+run_observed fsck-exfat fsck.exfat -n "$datadev" || fail 'exFAT verification failed.'
+databytes=$(blockdev --getsize64 "$datadev")
+data_gib=$((databytes / 1073741824))
+data_partuuid=$(blkid -s PARTUUID -o value "$datadev")
+[ -n "$data_partuuid" ] || fail 'Cannot read PARTUUID of exFAT /sbdata partition.'
+
+banner 'Step 5/5' 'Saving settings and finishing first-time setup...'
+mkdir -p /run/avb-root || fail 'Cannot create temporary root mount point.'
+mount -t ext4 "$DEV" /run/avb-root || fail 'Cannot mount root to configure /sbdata.'
+avb_ids=$(awk -F: '$1=="avb" {printf "%s %s\n", $3, $4}' /run/avb-root/etc/passwd)
+set -- $avb_ids
+avb_uid="${1:-}"
+avb_gid="${2:-}"
+case "$avb_uid:$avb_gid" in *[!0-9:]*|:*|*:) umount /run/avb-root || true; fail 'Cannot determine avb uid/gid for /sbdata mount.';; esac
+mkdir -p /run/avb-root/sbdata || { umount /run/avb-root || true; fail 'Cannot ensure /sbdata mountpoint.'; }
+awk '$2 != "/sbdata"' /run/avb-root/etc/fstab > /run/avb-root/etc/fstab.avb-new || { umount /run/avb-root || true; fail 'Cannot prepare /etc/fstab.'; }
+printf 'PARTUUID=%s /sbdata exfat defaults,nofail,noatime,uid=%s,gid=%s,umask=0002,iocharset=utf8 0 2\n' "$data_partuuid" "$avb_uid" "$avb_gid" >> /run/avb-root/etc/fstab.avb-new || { umount /run/avb-root || true; fail 'Cannot append /sbdata entry to /etc/fstab.'; }
+mv /run/avb-root/etc/fstab.avb-new /run/avb-root/etc/fstab || { umount /run/avb-root || true; fail 'Cannot commit /etc/fstab.'; }
+sync
+umount /run/avb-root || fail 'Cannot unmount temporary root.'
+
+mkdir -p /run/avb-boot || fail 'Cannot create boot mount point.'
+mount -t vfat "$bootdev" /run/avb-boot || fail 'Cannot save storage completion.'
+# Clear the request only after root resize, exFAT format, fstab, and all checks succeed.
+awk '{for(i=1;i<=NF;i++) if($i!="avb.expand=1") printf "%s ",$i; print ""}' /run/avb-boot/cmdline.txt > /run/avb-boot/cmdline.avb-new || fail 'Cannot update boot command line.'
+mv /run/avb-boot/cmdline.avb-new /run/avb-boot/cmdline.txt || fail 'Cannot commit boot command line.'
+printf 'Storage expansion and exFAT /sbdata setup complete.\nRoot filesystem bytes: %s\nRoot partition bytes: %s\nData exFAT bytes: %s\nData PARTUUID: %s\n' "$fsbytes" "$partbytes" "$databytes" "$data_partuuid" > /run/avb-boot/avb-storage-ready.txt || fail 'Cannot write completion report.'
+sync
+umount /run/avb-boot || fail 'Cannot finish writing boot settings.'
+
+banner 'Complete' "Setup complete! AVBANGER drive ready (${data_gib} GiB exFAT). Starting AV_Banger..."
+end_ui
+say "STORAGE READY: root $fsbytes bytes (ext4), AVBANGER /sbdata $databytes bytes (exFAT). Continuing to setup."

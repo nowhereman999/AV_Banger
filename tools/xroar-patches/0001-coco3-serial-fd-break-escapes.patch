@@ -1,0 +1,82 @@
+From c883b0b811e911b14e0b5d2001b0e69d50b6475f Mon Sep 17 00:00:00 2001
+From: Grok Bot <bot@localhost>
+Date: Wed, 2 Dec 2026 11:03:44 -0500
+Subject: [PATCH] coco3 serial-fd: XROAR_SERIAL_BREAK_ESC in-band BREAK escapes
+ (FE 01 on, FE 00 off, FE FE data) for the AV_Banger REV-20 idle READY harness
+
+---
+ src/coco3.c | 30 ++++++++++++++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/src/coco3.c b/src/coco3.c
+index a9b551c89..6859c2a89 100644
+--- a/src/coco3.c
++++ b/src/coco3.c
+@@ -146,6 +146,9 @@ struct serial_jack {
+ 	uint8_t tx_byte;
+ 	unsigned rx_shift, baud, link_baud, rate_match, rate_token;
+ 	bool rate_after_reply, basic_ready, slow_armed, have_pending_38400;
++	/* XROAR_SERIAL_BREAK_ESC=1 (AV_Banger REV-20 READY tests): READY/BREAK comes from the peer
++	 * in-band, FE 01 = BREAK on (RX held low), FE 00 = off, FE FE = data FE; no built-in READY. */
++	bool break_esc, ext_break, esc_pending;
+ 	uint8_t pending_38400;
+ 	event_ticks low_since, start_tick;
+ 	event_ticks edge_t[64];
+@@ -169,6 +172,10 @@ static void serial_rx_level(struct serial_jack *s, bool high) {
+ }
+ 
+ static void serial_rx_idle(struct serial_jack *s) {
++	if (s->break_esc) {
++		serial_rx_level(s, s->ext_break ? 0 : 1);
++		return;
++	}
+ 	serial_rx_level(s, s->basic_ready ? 0 : 1);
+ }
+ 
+@@ -235,7 +242,7 @@ static void serial_accept_basic(struct serial_jack *s, unsigned baud, uint8_t by
+ 		return;
+ 	}
+ 	s->baud = baud;
+-	s->basic_ready = true;
++	s->basic_ready = !s->break_esc;
+ 	serial_cancel_slow(s);
+ 	serial_rx_idle(s);
+ }
+@@ -380,6 +387,21 @@ static void serial_drive_rx(void *sptr) {
+ 			serial_disconnect(s);
+ 			return;
+ 		}
++		if (s->break_esc && (s->esc_pending || byte == 0xFE)) {
++			if (!s->esc_pending) {
++				s->esc_pending = true;
++				event_queue_dt(&s->rx_edge, EVENT_US(10));
++				return;
++			}
++			s->esc_pending = false;
++			if (byte != 0xFE) {
++				/* BREAK change: hold it for at least 1 ms of emulated time */
++				s->ext_break = byte != 0;
++				serial_rx_idle(s);
++				event_queue_dt(&s->rx_edge, EVENT_MS(1));
++				return;
++			}
++		}
+ 		if (getenv("COCOWAR_UART_TRACE")) fprintf(stderr,"RX %u %02x\n",s->baud,byte);
+ 		av_uart_reply_byte(s,byte);
+ 		s->rx_shift = (3u << 9) | ((unsigned)byte << 1);
+@@ -412,7 +434,11 @@ static struct serial_jack *serial_attach(int fd, struct MC6821 *pia) {
+ 	 * to assert break immediately. Unset for CoCoWar ML. */
+ 	{
+ 		const char *pr = getenv("XROAR_SERIAL_PRINTER_READY");
+-		if (pr && pr[0] && pr[0] != '0') {
++		const char *be = getenv("XROAR_SERIAL_BREAK_ESC");
++		s->break_esc = be && be[0] && be[0] != '0';
++		if (s->break_esc) {
++			serial_rx_idle(s);
++		} else if (pr && pr[0] && pr[0] != '0') {
+ 			s->basic_ready = true;
+ 			serial_rx_idle(s);
+ 		} else {
+-- 
+2.47.3
+

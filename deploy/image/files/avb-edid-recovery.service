@@ -1,0 +1,15 @@
+[Unit]
+Description=AV_Banger exact EDID compatibility recovery
+After=avbvideo.service
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/avb-edid-recovery
+Restart=on-failure
+RestartSec=5
+Nice=10
+NoNewPrivileges=true
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+[Install]
+WantedBy=multi-user.target

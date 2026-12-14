@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""GPL-2.0-or-later. Keyboard maintenance chord; never record typed keys."""
+import fcntl, glob, grp, os, pwd, selectors, socket, struct, subprocess, time
+from pathlib import Path
+EVENT=struct.Struct('@llHHi')
+CTRL={29,97}; ALT={56,100}; F2=60
+class Chord:
+    def __init__(self): self.down=set(); self.dropped=False
+    def event(self, kind, code, value):
+        if kind==0 and code==3: self.down.clear(); self.dropped=True
+        if self.dropped:
+            if kind==0 and code==0: self.dropped=False
+            return False
+        if kind!=1: return False
+        if value==0: self.down.discard(code)
+        elif value==1: self.down.add(code)
+        return code==F2 and value==1 and bool(self.down & CTRL) and bool(self.down & ALT)
+def keyboard(fd):
+    bits=bytearray(96)
+    fcntl.ioctl(fd,0x80604521,bits,True) # EVIOCGBIT(EV_KEY, 96), Linux ARM64
+    return all(bits[k//8] & (1 << (k%8)) for k in (29,56,F2))
+class DisplayRequest:
+    """Only the avb service account may ask for the fixed graphics action."""
+    def __init__(self, uid): self.uid=uid; self.last=-10.0
+    def accept(self, data, uid, now):
+        if data != b'G' or uid != self.uid or now-self.last < 1.0: return False
+        self.last=now
+        return True
+
+def display_identity():
+    # cocomixer.service explicitly uses Group=audio; avb's passwd primary group
+    # is not in its process supplementary groups on the release images.
+    return pwd.getpwnam('avb').pw_uid,grp.getgrnam('audio').gr_gid
+
+def display_socket():
+    uid,gid=display_identity()
+    folder=Path('/run/avb-display')
+    folder.mkdir(mode=0o755, exist_ok=True)
+    os.chown(folder,0,0);os.chmod(folder,0o755)
+    path=folder/'request.sock'
+    path.unlink(missing_ok=True)
+    sock=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET,socket.SO_PASSCRED,1)
+    sock.bind(str(path));os.chown(path,0,gid);os.chmod(path,0o660)
+    sock.setblocking(False)
+    return sock,DisplayRequest(uid)
+
+def graphics_needed():
+    # Query once per explicit startup request, never per video frame.
+    return (Path('/sys/class/tty/tty0/active').read_text().strip() != 'tty1' or
+            subprocess.run(['systemctl','is-active','--quiet','avbvideo.service']).returncode != 0)
+
+def main():
+    sel=selectors.DefaultSelector();devices={};scan=0
+    sock,requests=display_socket();sel.register(sock,selectors.EVENT_READ,None)
+    while True:
+        now=time.monotonic()
+        if now>=scan:
+            scan=now+2
+            for path in glob.glob('/dev/input/event*'):
+                if path in devices: continue
+                fd=None
+                try:
+                    fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK)
+                    if not keyboard(fd): os.close(fd);continue
+                    state=[path,Chord(),b''];sel.register(fd,selectors.EVENT_READ,state);devices[path]=fd
+                except OSError:
+                    if fd is not None: os.close(fd)
+        for key,_ in sel.select(0.5):
+            if key.data is None:
+                data,anc,flags,_=sock.recvmsg(16,socket.CMSG_SPACE(struct.calcsize('3i')))
+                uid=-1
+                for level,kind,value in anc:
+                    if level==socket.SOL_SOCKET and kind==socket.SCM_CREDENTIALS:
+                        _,uid,_=struct.unpack('3i',value)
+                if not flags and requests.accept(data,uid,time.monotonic()) and graphics_needed():
+                    print('display: CoCo graphics request; restoring tty1 and renderer',flush=True)
+                    subprocess.run(['/usr/local/sbin/avb-display','mirror'],check=False,timeout=15)
+                continue
+            path,chord,pending=key.data
+            try:
+                data=os.read(key.fd,EVENT.size*64)
+                if not data: raise OSError('input disconnected')
+            except BlockingIOError: continue
+            except OSError:
+                sel.unregister(key.fd);os.close(key.fd);devices.pop(path,None);continue
+            pending+=data
+            while len(pending)>=EVENT.size:
+                _,_,kind,code,value=EVENT.unpack(pending[:EVENT.size]);pending=pending[EVENT.size:]
+                if chord.event(kind,code,value):
+                    if subprocess.run(['systemctl','is-active','--quiet','avbvideo.service']).returncode==0:
+                        subprocess.run(['/usr/local/sbin/avb-display','console'],check=False)
+            key.data[2]=pending
+if __name__=='__main__':main()

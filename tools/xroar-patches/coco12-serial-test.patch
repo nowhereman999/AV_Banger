@@ -1,0 +1,371 @@
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -14,6 +14,9 @@
+ 
+ #include "top-config.h"
+ 
++#include <errno.h>
++#include <sys/socket.h>
++#include "xalloc.h"
+ #include <assert.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -58,6 +61,9 @@
+ #include "xconfig.h"
+ #include "xroar.h"
+ 
++#include "legacy_serial.inc"
++void dragon_serial_tx(struct dragon *md) { if(md->serial) serial_tx_level(md->serial,PIA_VALUE_A(md->PIA1)&2); }
++
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+ #define DRAGON_SER_RAM      (2)
+@@ -621,6 +627,7 @@
+ 	}
+ #endif
+ 
++	if (!md->serial) md->serial=serial_attach(xroar.cfg.serial_fd,md->PIA1);
+ 	// XXX until we serialise sound information
+ 	update_sound_mux_source(md);
+ 	sound_set_mux_enabled(md->snd, PIA_VALUE_CB2(md->PIA1));
+@@ -634,6 +641,9 @@
+ // Called from part_free(), which handles freeing the struct itself
+ void dragon_free_common(struct part *p) {
+ 	struct dragon *md = (struct dragon *)p;
++    if(md->serial) { struct serial_jack *s=md->serial;
++        serial_disconnect(s);free(s);md->serial=NULL; }
++
+ 	// Stop receiving any UI state updates
+ 	messenger_client_unregister(md->msgr_client_id);
+ 	bp_breakpoint_remove(&md->breakpoint_set, -1, DELEGATE_AS2(void, bool, uint32, NULL, NULL));  // remove all breakpoints
+--- a/src/dragon/dragon.h
++++ b/src/dragon/dragon.h
+@@ -42,8 +42,11 @@
+ 	DRAGON_SAM_SAMX8,
+ };
+ 
++struct dragon;
++void dragon_serial_tx(struct dragon *md);
+ struct dragon {
+ 	struct machine public;  // first element in turn is part
++	struct serial_jack *serial;
+ 
+ 	struct MC6809 *CPU;
+ 	struct MC6883 *SAM;
+--- a/src/dragon/coco.c
++++ b/src/dragon/coco.c
+@@ -107,6 +107,7 @@
+ 	struct machine_config *mc = m->config;
+ 
+ 	// Override PIA configuration
++	md->PIA1->b.data_preread = DELEGATE_DEFAULT0(void);
+ 	if (RAM_ORG_A(mc->ram_org) == 12) {
+ 		// 4K CoCo ties PIA1 PB2 low
+ 		md->PIA1->b.in_sink &= ~(1<<2);
+@@ -225,6 +226,7 @@
+ 
+ static void pia1a_data_postwrite_coco(void *sptr) {
+ 	struct dragon *md = sptr;
++	dragon_serial_tx(md);
+ 	sound_set_dac_level(md->snd, (float)(PIA_VALUE_A(md->PIA1) & 0xfc) / 252.);
+ 	tape_update_output(md->tape_interface, md->PIA1->a.out_sink & 0xfc);
+ }
+--- /dev/null
++++ b/src/dragon/legacy_serial.inc
+@@ -0,0 +1,296 @@
++/* Test UART adapted from XRoar coco3.c, Copyright2003-2026 Ciaran Anscomb.
++ * GPL-3.0-or-later; see XRoar COPYING.GPL. Binary UART only for these tests. */
++struct serial_jack {
++	int fd;
++	struct MC6821 *pia;
++	struct event tx_sample, rx_edge, slow_9600, slow_600;
++	bool tx_level;
++	unsigned tx_bit, rx_bits;
++	uint8_t tx_byte;
++	unsigned rx_shift, baud, link_baud, rate_match, rate_token;
++	bool test_stale_fast, test_exit_reply, rate_after_reply, basic_ready, slow_armed, have_pending_38400;
++	uint8_t pending_38400;
++	event_ticks low_since, start_tick;
++	event_ticks edge_t[64];
++	bool edge_lvl[64];
++	unsigned nedge;
++};
++
++#define SERIAL_BIT_TICKS ((EVENT_TICK_RATE + s->baud/2) / s->baud)
++#define SERIAL_LINK_TICKS ((EVENT_TICK_RATE + s->link_baud/2) / s->link_baud)
++#define SERIAL_BAUD_TICKS(b) ((EVENT_TICK_RATE + (b)/2) / (b))
++static void av_uart_reply_byte(struct serial_jack *s,uint8_t b) {
++ static const uint8_t up[]={0x7e,2,0x33,0,0x53,0x78};
++ static const uint8_t down[]={0x7e,1,0x33,0,0xcc};
++ static unsigned u,d;
++ u=b==up[u] ? u+1 : b==up[0]; d=b==down[d] ? d+1 : b==down[0];
++ if(u==sizeof up){s->rate_after_reply=true;u=0;}
++ if(d==sizeof down){s->test_exit_reply=true;d=0;}
++}
++
++static void serial_rx_level(struct serial_jack *s, bool high) {
++	if (high) {
++		s->pia->b.in_source |= 1;
++		s->pia->b.in_sink |= 1;
++	} else {
++		s->pia->b.in_source &= ~1;
++		s->pia->b.in_sink &= ~1;
++	}
++}
++
++static void serial_rx_idle(struct serial_jack *s) {
++	serial_rx_level(s, s->basic_ready ? 0 : 1);
++}
++
++static void serial_cancel_slow(struct serial_jack *s) {
++	s->slow_armed = false;
++	s->have_pending_38400 = false;
++	event_dequeue(&s->slow_9600);
++	event_dequeue(&s->slow_600);
++}
++
++static void serial_disconnect(struct serial_jack *s) {
++	event_dequeue(&s->tx_sample);
++	event_dequeue(&s->rx_edge);
++	serial_cancel_slow(s);
++	close(s->fd);
++	s->fd = -1;
++	s->basic_ready = false;
++	serial_rx_level(s, 1);
++}
++
++static bool serial_level_at(const struct serial_jack *s, event_ticks t) {
++	bool lvl = true;  /* idle mark before the start bit */
++	unsigned i;
++	for (i = 0; i < s->nedge; i++) {
++		if (s->edge_t[i] <= t)
++			lvl = s->edge_lvl[i];
++		else
++			break;
++	}
++	return lvl;
++}
++
++static int serial_decode_slow(struct serial_jack *s, unsigned baud, uint8_t *out) {
++	unsigned bit = SERIAL_BAUD_TICKS(baud);
++	event_ticks mid;
++	uint8_t b = 0;
++	unsigned i;
++	/* A 9600/600 8N1 byte has at most about 10 edges. Back-to-back 38400
++	 * traffic packed into the same window has many more — reject those. */
++	if (s->nedge > 16)
++		return 0;
++	if (bit == 0)
++		return 0;
++	mid = s->start_tick + bit / 2;
++	if (serial_level_at(s, mid))
++		return 0;  /* start must be space */
++	for (i = 0; i < 8; i++) {
++		mid += bit;
++		if (serial_level_at(s, mid))
++			b |= (uint8_t)(1u << i);
++	}
++	mid += bit;
++	if (!serial_level_at(s, mid))
++		return 0;  /* stop must be mark */
++	*out = b;
++	return 1;
++}
++
++static void serial_accept_basic(struct serial_jack *s, unsigned baud, uint8_t byte) {
++	if (getenv("COCOWAR_UART_TRACE")) fprintf(stderr,"TX %u %02x stop=1 at %u\n",baud,byte,(unsigned)event_current_tick);
++	if (send(s->fd, &byte, 1, MSG_DONTWAIT | MSG_NOSIGNAL) != 1) {
++		LOG_MOD_WARN("serial", "serial peer stopped accepting data\n");
++		serial_disconnect(s);
++		return;
++	}
++	s->baud = baud;
++	s->basic_ready = true;
++	serial_cancel_slow(s);
++	serial_rx_idle(s);
++}
++
++static event_ticks serial_first_rise(const struct serial_jack *s) {
++	unsigned i;
++	for (i = 0; i < s->nedge; i++) {
++		if (s->edge_lvl[i])
++			return s->edge_t[i];
++	}
++	return event_current_tick;
++}
++
++static void serial_send_primary(struct serial_jack *s, uint8_t byte) {
++	/* While CD is held ready for PRINT #-2, ignore 38400 lookalikes
++	 * (boot PIA glitches included). A 20 ms break still restores 38400. */
++	if (s->basic_ready)
++		return;
++	if (getenv("COCOWAR_UART_TRACE")) fprintf(stderr,"TX %u %02x stop=1 at %u\n",s->link_baud,byte,(unsigned)event_current_tick);
++	if (send(s->fd, &byte, 1, MSG_DONTWAIT | MSG_NOSIGNAL) != 1) {
++		LOG_MOD_WARN("serial", "serial peer stopped accepting data\n");
++		serial_disconnect(s);
++		return;
++	}
++	s->baud = s->link_baud;
++	s->have_pending_38400 = false;
++	if (s->basic_ready) {
++		s->basic_ready = false;
++		serial_rx_level(s, 1);
++	}
++	serial_cancel_slow(s);
++}
++
++static void serial_try_9600(void *sptr) {
++	struct serial_jack *s = sptr;
++	uint8_t byte;
++	if (!s->slow_armed)
++		return;
++	if (serial_decode_slow(s, 9600, &byte)) {
++		int continued = 0;
++		if (s->have_pending_38400) {
++			event_ticks after = s->start_tick + 12 * SERIAL_LINK_TICKS;
++			unsigned i;
++			for (i = 0; i < s->nedge; i++) {
++				if (s->edge_t[i] > after) {
++					continued = 1;
++					break;
++				}
++			}
++		}
++		if (s->have_pending_38400 && !continued)
++			serial_send_primary(s, s->pending_38400);
++		else {
++			s->have_pending_38400 = false;
++			serial_accept_basic(s, 9600, byte);
++		}
++	} else if (s->have_pending_38400) {
++		serial_send_primary(s, s->pending_38400);
++	}
++}
++
++static void serial_try_600(void *sptr) {
++	struct serial_jack *s = sptr;
++	uint8_t byte;
++	if (!s->slow_armed)
++		return;
++	if (serial_decode_slow(s, 600, &byte))
++		serial_accept_basic(s, 600, byte);
++	s->slow_armed = false;
++}
++
++static void serial_sample_tx(void *sptr) {
++	struct serial_jack *s = sptr;
++	if (s->tx_bit == 0) {
++		if (s->tx_level) return;  // start pulse shorter than half a bit
++		s->tx_byte = 0;
++	} else if (s->tx_bit <= 8) {
++		if (s->tx_level) s->tx_byte |= 1u << (s->tx_bit - 1);
++	} else {
++		if (!s->tx_level) {
++			if (getenv("COCOWAR_UART_TRACE")) fprintf(stderr,"TX %u %02x stop=0 at %u\n",s->link_baud,s->tx_byte,(unsigned)event_current_tick);
++			return;
++		}
++		/* 9600 is 38400/4, so a 9600 start can look like a valid 38400
++		 * frame. Hold only when the first rise sits between 3.5 and 8.5
++		 * link bits: shorter is ordinary 38400, a rise at the 38400
++		 * stop (9 bits, e.g. 0x00) is also 38400 and must be sent now. */
++		event_ticks rise = serial_first_rise(s);
++		event_ticks held = rise - s->start_tick;
++		if (s->link_baud == 38400 && s->slow_armed && held >= (SERIAL_LINK_TICKS * 7) / 2
++		    && held < (SERIAL_LINK_TICKS * 17) / 2) {
++			s->pending_38400 = s->tx_byte;
++			s->have_pending_38400 = true;
++			return;
++		}
++		serial_send_primary(s, s->tx_byte);
++		return;
++	}
++	++s->tx_bit;
++	event_queue_dt(&s->tx_sample, SERIAL_LINK_TICKS);
++}
++
++static void serial_tx_level(struct serial_jack *s, bool high) {
++	if (s->fd >= 0 && s->tx_level && !high && !event_queued(&s->tx_sample) && !s->slow_armed) {
++		unsigned t9600 = SERIAL_BAUD_TICKS(9600);
++		unsigned t600 = SERIAL_BAUD_TICKS(600);
++		s->tx_bit = 0;
++		s->start_tick = event_current_tick;
++		s->nedge = 0;
++		s->slow_armed = false; /* legacy binary-only test: no ambiguous BASIC autodetection */
++		event_queue_dt(&s->tx_sample, SERIAL_LINK_TICKS / 2);
++		(void)t9600;
++		(void)t600;
++	}
++	if (s->tx_level && !high) s->low_since = event_current_tick;
++	if (!s->test_stale_fast && !s->tx_level && high && event_current_tick-s->low_since >= EVENT_MS(18)) {
++		s->baud=38400; s->link_baud=38400; s->rate_match=0; s->rate_after_reply=false;
++		s->basic_ready=false;
++		serial_cancel_slow(s);
++		if (s->fd >= 0) serial_rx_level(s, 1);
++	}
++	s->tx_level = high;
++	if (s->nedge < 64) {
++		s->edge_t[s->nedge] = event_current_tick;
++		s->edge_lvl[s->nedge] = high;
++		s->nedge++;
++	}
++}
++
++static void serial_drive_rx(void *sptr) {
++	struct serial_jack *s = sptr;
++	if (!s->rx_bits) {
++        if(s->test_exit_reply) { s->baud=38400; s->link_baud=38400; s->test_stale_fast=false; s->test_exit_reply=false; }
++		if (s->rate_after_reply) { s->baud=57600; s->link_baud=57600; s->rate_after_reply=false; }
++		uint8_t byte;
++		ssize_t n = recv(s->fd, &byte, 1, MSG_DONTWAIT);
++		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
++			serial_rx_idle(s);
++			event_queue_dt(&s->rx_edge, EVENT_MS(1));
++			return;
++		}
++		if (n != 1) {
++			serial_disconnect(s);
++			return;
++		}
++		if (getenv("COCOWAR_UART_TRACE")) fprintf(stderr,"RX %u %02x\n",s->baud,byte);
++		av_uart_reply_byte(s,byte);
++		s->rx_shift = (3u << 9) | ((unsigned)byte << 1);
++		s->rx_bits = 11;
++	}
++	serial_rx_level(s, s->rx_shift & 1);
++	s->rx_shift >>= 1;
++	--s->rx_bits;
++	event_queue_dt(&s->rx_edge, SERIAL_BIT_TICKS);
++}
++
++static struct serial_jack *serial_attach(int fd, struct MC6821 *pia) {
++	if (fd < 0) return NULL;
++	int socktype;
++	socklen_t size = sizeof(socktype);
++	if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &socktype, &size) || socktype != SOCK_STREAM) {
++		LOG_MOD_WARN("serial", "-serial-fd requires a connected stream socket\n");
++		return NULL;
++	}
++	int copy = dup(fd);
++	if (copy < 0) return NULL;
++	struct serial_jack *s = xmalloc(sizeof(*s));
++	*s = (struct serial_jack){ .fd = copy, .baud = 38400, .link_baud = 38400, .pia = pia, .tx_level = true };
++    if(getenv("AVB_TEST_STALE_FAST") && !strcmp(getenv("AVB_TEST_STALE_FAST"),"1")) { s->baud=s->link_baud=57600; s->test_stale_fast=true; }
++	event_init(&s->tx_sample, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_sample_tx, s));
++	event_init(&s->rx_edge, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_drive_rx, s));
++	event_init(&s->slow_9600, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_try_9600, s));
++	event_init(&s->slow_600, MACHINE_EVENT_LIST, DELEGATE_AS0(void, serial_try_600, s));
++	/* Default RX is mark (high) so a 38400 start bit is visible. SECB
++	 * PRINT #-2 waits for CD (PB0 low) first; set XROAR_SERIAL_PRINTER_READY
++	 * to assert break immediately. Unset for CoCoWar ML. */
++	{
++		const char *pr = getenv("XROAR_SERIAL_PRINTER_READY");
++		if (pr && pr[0] && pr[0] != '0') {
++			s->basic_ready = true;
++			serial_rx_idle(s);
++		} else {
++			serial_rx_level(s, 1);
++		}
++	}
++	event_queue_dt(&s->rx_edge, EVENT_MS(1));
++	return s;
++}

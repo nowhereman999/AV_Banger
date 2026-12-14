@@ -1,0 +1,121 @@
+#!/bin/bash
+# GPL-2.0-or-later. Local setup; no default credentials or network wait.
+set -euo pipefail
+export TERM=linux
+message() { whiptail --title 'AV_Banger setup' --msgbox "$1" 18 76; }
+# Commands which do not own a dialog must never print over one. Keep diagnostics.
+run_setting() {
+ local result=0
+ "$@" > "$action_log" 2>&1 || result=$?
+ if (( result != 0 )); then
+  message "The change failed (status $result).\n\n$(tail -c 1800 "$action_log")"
+  return "$result"
+ fi
+}
+valid_hostname() {
+ [[ ${#1} -le 63 && "$1" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$ ]]
+}
+set_country() {
+ local country
+ country=$(whiptail --title 'Wi-Fi country' --inputbox 'Enter the two-letter country code where this Pi is used (for example CA, US or GB).' 12 76 3>&1 1>&2 2>&3) || return 0
+ country=$(printf '%s' "$country" | tr '[:lower:]' '[:upper:]')
+ if [[ ! "$country" =~ ^[A-Z]{2}$ ]] || ! grep -q "^$country[[:space:]]" /usr/share/zoneinfo/iso3166.tab; then
+  message 'Please enter a valid two-letter country code.'; return 0
+ fi
+ run_setting raspi-config nonint do_wifi_country "$country"
+}
+network_menu() {
+ local choice
+ while true; do
+  choice=$(whiptail --title 'Wi-Fi and network' --menu 'Ethernet normally connects automatically. Set the Wi-Fi country before joining a wireless network. Existing connections remain active unless you change them.' 18 76 4 \
+   1 'Set Wi-Fi country' 2 'Join or activate a connection' 3 'Edit saved Wi-Fi / Ethernet settings' 0 'Back' 3>&1 1>&2 2>&3) || return 0
+  case "$choice" in
+   1) set_country || true;;
+   2) nmtui connect || true; clear;;
+   3) nmtui edit || true; clear;;
+   0) return 0;;
+  esac
+ done
+}
+ssh_menu() {
+ local choice state='Disabled'
+ if systemctl is-active --quiet ssh.service || systemctl is-active --quiet ssh.socket; then state='Enabled'; fi
+ choice=$(whiptail --title 'SSH remote access' --menu "Current status: $state. SSH is optional. Use your Pi login or an installed SSH key; this menu does not change your password or keys." 16 76 3 \
+  1 'Enable SSH' 2 'Disable SSH' 0 'Back' 3>&1 1>&2 2>&3) || return 0
+ case "$choice" in
+  1) if run_setting ssh-keygen -A && run_setting systemctl enable --now ssh.service && run_setting systemctl is-active --quiet ssh.service; then message 'SSH is enabled. Network addresses are available in option 5.'; fi;;
+  2) if whiptail --title 'Disable SSH' --yesno 'Disable remote access? Any SSH connection may be disconnected.' 10 72; then
+      if run_setting systemctl disable --now ssh.socket ssh.service; then message 'SSH is disabled.'; fi
+     fi;;
+ esac
+}
+hostname_menu() {
+ local name
+ name=$(whiptail --title 'Device name' --inputbox 'Give each Pi a unique name. Use letters, numbers and hyphens (maximum 63 characters).' 12 76 "$(hostname)" 3>&1 1>&2 2>&3) || return 0
+ if ! valid_hostname "$name"; then message 'Invalid name. Start and end with a letter or number; spaces are not allowed.'; return 0; fi
+ if run_setting raspi-config nonint do_hostname "$name"; then message 'Device name saved. The new name takes full effect after the next reboot.'; fi
+}
+show_status() {
+ local info
+ info=$(printf 'Hostname: %s\nAddresses: %s\n\n' "$(hostname)" "$(hostname -I)"; df -h /; printf '\nFailed services (if any):\n'; systemctl --failed --no-legend --no-pager 2>&1 || true)
+ message "$info"
+}
+finish_setup() {
+ # Expansion prints its own progress. Keep systemd status off for all dialog use.
+ python3 - <<'PY'
+from pathlib import Path
+p=Path('/boot/firmware/cmdline.txt')
+tokens=[t for t in p.read_text().split() if not t.startswith(('loglevel=','systemd.show_status='))]
+if 'quiet' not in tokens:tokens.append('quiet')
+tokens+=['loglevel=3','systemd.show_status=0']
+p.write_text(' '.join(tokens)+'\n')
+PY
+ mkdir -p /var/lib/avbanger
+ printf '1\n' > /var/lib/avbanger/setup-ready
+ sync
+ clear
+ printf '\nSETUP COMPLETE. Starting AV_Banger.\n'
+}
+main() {
+ [[ $EUID -eq 0 ]] || { echo 'Run this setup as root.'; return 1; }
+ chvt 1
+ # PID 1 status goes directly to the console, bypassing shell redirection.
+ # This complements systemd.show_status=0 on the image kernel command line.
+ /bin/kill -s RTMIN+21 1
+ action_log=$(mktemp /run/avb-setup-action.XXXXXX)
+ chmod 600 "$action_log"
+ trap 'rm -f "$action_log"' EXIT
+ if systemctl is-enabled --quiet userconfig.service; then
+  message 'Account setup did not complete. AV_Banger will remain stopped. Complete the local account setup before continuing.'; return 1
+ fi
+ if ! getent passwd 1000 >/dev/null; then
+  message 'No owner account found. AV_Banger will remain stopped.'; return 1
+ fi
+ if [[ "${1:-}" == --imager && -f /var/lib/avbanger/imager-ready ]]; then
+  finish_setup
+  return 0
+ fi
+ if [[ -f /var/lib/avbanger/imager-fallback ]]; then
+  message 'Imager setup was incomplete. Settings already applied have been kept. Review the options below, then choose Finish setup.'
+ fi
+ local choice
+ while true; do
+  clear
+  choice=$(whiptail --title 'AV_Banger setup' --menu 'Configure only what you need, then finish. Network and SSH access are optional for CoCo use.' 22 76 7 \
+   1 'Keyboard layout' 2 'Wi-Fi and network' 3 'SSH remote access' \
+   4 'Device name' 5 'Network, storage and service status' \
+   6 'Finish setup and start AV_Banger' 7 'Shut down safely' 3>&1 1>&2 2>&3) || continue
+  case "$choice" in
+   1) dpkg-reconfigure -f dialog keyboard-configuration || true
+      run_setting setupcon --save -k --force || true;;
+   2) network_menu;;
+   3) ssh_menu;;
+   4) hostname_menu;;
+   5) show_status;;
+   6) break;;
+   7) if run_setting systemctl poweroff; then return 1; fi;;
+  esac
+ done
+ finish_setup
+}
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi

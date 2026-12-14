@@ -1,0 +1,13 @@
+[Unit]
+Description=AV_Banger USB keyboard console shortcut
+After=avbvideo.service
+[Service]
+ExecStart=/usr/local/libexec/avb-console-keys
+Restart=on-failure
+RestartSec=2
+Nice=10
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+[Install]
+WantedBy=multi-user.target

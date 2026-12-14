@@ -1,0 +1,14 @@
+[Unit]
+Description=AV_Banger drop-in software updater
+DefaultDependencies=no
+After=local-fs.target avb-sbdata-seed.service
+Before=cocomixer.service avbvideo.service avb-edid-recovery.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/avb-update --boot
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

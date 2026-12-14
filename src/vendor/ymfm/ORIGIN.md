@@ -1,0 +1,1 @@
+Unmodified files from [Aaron Giles' ymfm](https://github.com/aaronsgiles/ymfm/tree/7c14828549bcfc0fde5347aa32518eb25386d68b/src), flattened from src. See LICENSE for the BSD 3-Clause notice. Retain this notice with binary distributions.

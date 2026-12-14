@@ -1,0 +1,7 @@
+# Sample tile-map bank for BASIC MAP/SCROLL/TILE/CAMERA (CC0, tools/make_scroll_bank.py).
+# 16x16 tiles, 40x24 map (640x384 pixels). No `view` line: the map fills the canvas.
+mode 2
+tiles 0 tiles.png 16x16
+map 0 map.csv
+sheet 0 hero.png 16x16
+font 0 builtin
