@@ -1,0 +1,30 @@
+name: Verify V1.0 source archives
+on:
+  push:
+    branches: [codex/v1-source-archives]
+permissions:
+  contents: read
+jobs:
+  collect:
+    if: github.repository == 'nowhereman999/AV_Banger'
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part: ['01', '02', '03', '04', '05', '06']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify all file hashes and rebuild the exact archive
+        run: python3 ci.py '${{ matrix.part }}'
+      - name: Attach only verified source files to the V1.0 draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/nowhereman999/AV_Banger/releases/482372794 --jq '[.tag_name,.draft,.target_commitish]|@tsv')" = "$(printf 'v1.0\ttrue\t3e5e6a4a9a9603ab398b2ebfefb531bf00c82526')"
+          gh release upload v1.0 AV_Banger-1.0-OS-source-${{ matrix.part }}.tar
