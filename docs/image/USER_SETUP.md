@@ -88,19 +88,31 @@ See [serial wiring and electrical levels](../SERIAL.md) for cable details.
 
 Download the [manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger.rpi-imager-manifest) and follow the [verification instructions](../SIGNED_UPDATES.md).
 
-Use Raspberry Pi Imager 2.x (tested against the 2.0.12 format) and the supplied
-`AV_Banger.rpi-imager-manifest`, not **Use custom** on the raw image. The manifest
-identifies the image and enables Imager's customization pages.
+### Load the manifest in Imager
 
-1. Open the manifest in Imager. If double-clicking does not open it, use
-   **App Options → Content Repository → Edit → Use custom file**, select the
-   manifest, then **Apply & Restart**.
-2. Choose your Pi and **AV_Banger**. Select the spare microSD card; writing erases it.
-3. Set a unique device name, keyboard/layout and timezone, then your own username
+The manifest tells Raspberry Pi Imager which image to download and enables the
+customization pages. Leave the downloaded file in your **Downloads** folder.
+
+1. Launch **Raspberry Pi Imager** directly. On a Mac, open **Finder → Applications → Raspberry Pi Imager**.
+2. Click **App Options** in the lower-left corner of Imager.
+3. Find **Content Repository** and click **Edit**.
+4. Select **Use custom file**. This opens a file picker.
+5. Choose **Downloads** in the sidebar, or browse to the folder where you saved the file. On a Mac, press **Option+Command+L** to jump to Downloads.
+6. Select `AV_Banger.rpi-imager-manifest` and click **Open**.
+7. Click **Apply & Restart**. When Imager reopens, check that the device list shows Raspberry Pi models.
+
+On macOS with Imager 2.0.12, double-clicking the manifest opened Imager with
+an empty device list and **Next** disabled during testing. Loading the same
+file through **App Options** restored the list. If you see this, start at step 2.
+
+### Choose your Pi and write the card
+
+1. Choose your Pi and **AV_Banger V1.0.1**. Select the spare microSD card. Writing erases it.
+2. Set a unique device name, keyboard/layout and timezone, then your own username
    and password. Configure Wi-Fi/country if wanted. Ethernet uses DHCP normally.
-4. Enable SSH if wanted and choose an authentication option as described below.
+3. Enable SSH if wanted and choose an authentication option as described below.
    AV_Banger does not require Raspberry Pi Connect or a network for normal CoCo use.
-5. Write and allow verification to finish. Review the **Write complete!** screen
+4. Write and allow verification to finish. Review the **Write complete!** screen
    described below before removing the card.
 
 ### Choose SSH authentication in Imager
@@ -415,7 +427,8 @@ from a logged-in Pi shell with `sudo /usr/local/libexec/avb-setup`.
 
 | Symptom | Next step |
 |---|---|
-| Imager offers no username/Wi-Fi customization | Load the supplied manifest through App Options → Content Repository, or use local first-boot setup. |
+| Device list is empty and Next is disabled | [Load the manifest through App Options](#load-the-manifest-in-imager) and click **Apply & Restart**. |
+| Imager offers no username/Wi-Fi customization | [Load the manifest through App Options](#load-the-manifest-in-imager). Choosing the raw image through **Use custom** skips this setup path. |
 | Storage shows STOPPED or filesystem errors | Photograph the full message and report it. Do not continue as though setup succeeded. |
 | Black HDMI screen during first boot | Check monitor power, input and cable. Record the last visible message; do not interrupt possible filesystem work. |
 | No IP address | Check Ethernet or Wi-Fi settings using menu 2, then inspect menu 5. Network access is optional for CoCo use. |

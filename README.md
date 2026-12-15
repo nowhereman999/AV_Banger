@@ -9,8 +9,12 @@ Give your Tandy Color Computer an HDMI display and sound engine with a Raspberry
 Use a spare microSD card of **16 GB or larger**. Writing the image erases the selected card. The same image targets Pi 3, 4 and 5. V1.0.1 was tested on Pi 4. Earlier builds were tested on Pi 3. Pi 5 still needs hardware testing.
 
 1. Download the [Raspberry Pi Imager manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger.rpi-imager-manifest). Follow the [verification guide](docs/SIGNED_UPDATES.md#verify-the-initial-image) with the files from the [V1.0.1 release](https://github.com/nowhereman999/AV_Banger/releases/tag/v1.0.1).
-2. Open the manifest in Raspberry Pi Imager. Choose your Pi, **AV_Banger V1.0.1** and the spare card. Set your username, password and optional Wi-Fi and SSH settings. Imager downloads the image for you.
-3. Write and verify the card. With the Pi powered off, insert the card and connect HDMI and the CoCo serial adapter. Power on and wait for **READY**.
+2. Start Raspberry Pi Imager from your applications. Click **App Options → Content Repository → Edit → Use custom file**.
+3. Open **Downloads**, select `AV_Banger.rpi-imager-manifest` and click **Open**, then **Apply & Restart**.
+4. When the device list appears, choose your Pi, **AV_Banger V1.0.1** and the spare card. Set your username, password and optional Wi-Fi and SSH settings. Imager downloads the image for you.
+5. Write and verify the card. With the Pi powered off, insert the card and connect HDMI and the CoCo serial adapter. Power on and wait for **READY**.
+
+**Empty device list or greyed-out Next?** If you double-clicked the manifest, repeat steps 2 and 3 from inside Imager. See the [step-by-step guide](docs/image/USER_SETUP.md#load-the-manifest-in-imager).
 
 **Already using V1.0 or an RC?** Back up your media and custom disks and follow the fresh installation steps above. Those versions cannot verify signed updates.
 
