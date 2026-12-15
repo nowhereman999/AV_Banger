@@ -1,0 +1,14 @@
+[Unit]
+Description=AV_Banger inbound network policy
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Wants=network-pre.target
+Before=network-pre.target NetworkManager.service ssh.service ssh.socket smbd.service shutdown.target
+Conflicts=shutdown.target
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/avb-firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/avb-firewall.nft
+RemainAfterExit=yes
+[Install]
+WantedBy=sysinit.target

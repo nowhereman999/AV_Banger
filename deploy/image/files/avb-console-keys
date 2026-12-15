@@ -3,7 +3,7 @@
 import fcntl, glob, grp, os, pwd, selectors, socket, struct, subprocess, time
 from pathlib import Path
 EVENT=struct.Struct('@llHHi')
-CTRL={29,97}; ALT={56,100}; F2=60
+CTRL={29,97}; ALT={56,100}; F2=60; F3=61
 class Chord:
     def __init__(self): self.down=set(); self.dropped=False
     def event(self, kind, code, value):
@@ -14,7 +14,7 @@ class Chord:
         if kind!=1: return False
         if value==0: self.down.discard(code)
         elif value==1: self.down.add(code)
-        return code==F2 and value==1 and bool(self.down & CTRL) and bool(self.down & ALT)
+        return code in (F2,F3) and value==1 and bool(self.down & CTRL) and bool(self.down & ALT)
 def keyboard(fd):
     bits=bytearray(96)
     fcntl.ioctl(fd,0x80604521,bits,True) # EVIOCGBIT(EV_KEY, 96), Linux ARM64
@@ -26,6 +26,10 @@ class DisplayRequest:
         if data != b'G' or uid != self.uid or now-self.last < 1.0: return False
         self.last=now
         return True
+
+def power_action(data, uid, allowed):
+    if uid != allowed: return None
+    return {b'P':'poweroff', b'R':'reboot'}.get(data)
 
 def display_identity():
     # cocomixer.service explicitly uses Group=audio; avb's passwd primary group
@@ -45,8 +49,44 @@ def display_socket():
     sock.setblocking(False)
     return sock,DisplayRequest(uid)
 
+SETUP_ISSUE = b'AV_Banger setup\n\nEnter your Pi username and password.\nYour password stays hidden as you type.\nPress Enter after each one.\n\n'
+LOGIN_BIND = b'BindReadOnlyPaths=/run/avb-display/login.defs:/etc/login.defs'
+
+def prepare_login(root=Path('/'), runner=subprocess.run):
+    """Leave PAM and system login policy intact. Only tty3 sees these files."""
+    import re, tempfile
+    def publish(path, data):
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            f.write(data)
+            os.fchmod(f.fileno(), 0o644)
+        os.replace(f.name, path)
+
+    runtime=root/'run/avb-display'  # root-owned, created by display_socket
+    policy=(root/'etc/login.defs').read_bytes()
+    policy=re.sub(rb'(?m)^[ \t]*LOGIN_TIMEOUT(?:[ \t].*)?$', b'', policy)
+    publish(runtime/'login.defs', policy+b'\nLOGIN_TIMEOUT 0\n')
+    # Earlier signed packages cannot replace /etc files. Use a volatile
+    # drop-in for those images, so rollback on reboot restores their unit.
+    unit=root/'etc/systemd/system/avb-local-setup.service'
+    if LOGIN_BIND in unit.read_bytes().splitlines():
+        return
+    publish(runtime/'setup.issue', SETUP_ISSUE)
+    folder=root/'run/systemd/system/avb-local-setup.service.d'
+    folder.mkdir(parents=True,exist_ok=True)
+    path=folder/'70-avb-login.conf'
+    config=(b'[Service]\n'+LOGIN_BIND+b'\n'
+            b'BindReadOnlyPaths=/run/avb-display/setup.issue:/etc/avb-local-setup.issue\n')
+    if not path.exists() or path.read_bytes()!=config:
+        publish(path,config)
+        try:
+            runner(['systemctl','daemon-reload'],check=True,timeout=15)
+        except (OSError,subprocess.SubprocessError):
+            path.unlink(missing_ok=True)
+            raise
+
 def graphics_needed():
     # Query once per explicit startup request, never per video frame.
+    if Path("/run/avb-local-setup").exists(): return False
     return (Path('/sys/class/tty/tty0/active').read_text().strip() != 'tty1' or
             subprocess.run(['systemctl','is-active','--quiet','avbvideo.service']).returncode != 0)
 
@@ -73,6 +113,10 @@ def main():
                 for level,kind,value in anc:
                     if level==socket.SOL_SOCKET and kind==socket.SCM_CREDENTIALS:
                         _,uid,_=struct.unpack('3i',value)
+                action=power_action(data,uid,requests.uid)
+                if not flags and action:
+                    subprocess.run(['/usr/local/sbin/avb-power',action],check=False)
+                    continue
                 if not flags and requests.accept(data,uid,time.monotonic()) and graphics_needed():
                     print('display: CoCo graphics request; restoring tty1 and renderer',flush=True)
                     subprocess.run(['/usr/local/sbin/avb-display','mirror'],check=False,timeout=15)
@@ -88,7 +132,16 @@ def main():
             while len(pending)>=EVENT.size:
                 _,_,kind,code,value=EVENT.unpack(pending[:EVENT.size]);pending=pending[EVENT.size:]
                 if chord.event(kind,code,value):
-                    if subprocess.run(['systemctl','is-active','--quiet','avbvideo.service']).returncode==0:
+                    if Path('/run/avb-local-setup').exists():
+                        subprocess.run(['chvt','3'],check=False)
+                    elif code==F3:
+                        try:
+                            prepare_login()
+                        except (OSError,subprocess.SubprocessError) as exc:
+                            print(f'AV_Banger setup login preparation failed: {exc}',flush=True)
+                            continue
+                        subprocess.run(['systemctl','start','--no-block','avb-local-setup.service'],check=False)
+                    elif subprocess.run(['systemctl','is-active','--quiet','avbvideo.service']).returncode==0:
                         subprocess.run(['/usr/local/sbin/avb-display','console'],check=False)
             key.data[2]=pending
 if __name__=='__main__':main()

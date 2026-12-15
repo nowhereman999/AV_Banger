@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for CoCo BASIC POWEROFF NOW / REBOOT NOW; GPL-2.0-or-later."""
+import os
 import ctypes as C
 import subprocess
 import sys
@@ -118,7 +119,7 @@ def test_fast_print_ack(lib):
 
 def test_image_helper_and_sudoers():
     helper = ROOT / 'deploy/image/files/avb-power'
-    sudoers = ROOT / 'deploy/image/files/avb-power.sudoers'
+    broker = ROOT / 'deploy/image/files/avb-console-keys'
     launch = ROOT / 'deploy/image/files/avb-launch'
     build_root = ROOT / 'deploy/image/build-root.sh'
 
@@ -127,21 +128,20 @@ def test_image_helper_and_sudoers():
     assert 'sync; exec /usr/bin/systemctl reboot' in htext
     assert '[[ $EUID == 0 ]]' in htext
     assert '[[ $# == 1 ]]' in htext
-    # Non-root invocation must fail cleanly.
+    # Never invoke the live helper from a privileged test runner.
+    if os.geteuid() == 0: return
     r = subprocess.run(['bash', str(helper), 'poweroff'], capture_output=True, text=True)
     assert r.returncode == 1
 
-    stext = sudoers.read_text()
-    lines = [l.strip() for l in stext.splitlines() if l.strip() and not l.strip().startswith('#')]
-    assert lines == [
-        'avb ALL=(root) NOPASSWD: /usr/local/sbin/avb-power poweroff, /usr/local/sbin/avb-power reboot'
-    ], lines
-
+    import runpy
+    action = runpy.run_path(str(broker))['power_action']
+    assert action(b'P', 42, 42) == 'poweroff'
+    assert action(b'R', 42, 42) == 'reboot'
+    assert action(b'R', 99, 42) is None
+    assert action(b'anything', 42, 42) is None
     assert 'AVB_ALLOW_POWER' in launch.read_text()
     btext = build_root.read_text()
     assert 'install -m755 "$runtime/avb-power" /usr/local/sbin/' in btext
-    assert 'install -m440 "$runtime/avb-power.sudoers" /etc/sudoers.d/avb-power' in btext
-    assert 'visudo -cf /etc/sudoers.d/avb-power' in btext
 
 
 def main():

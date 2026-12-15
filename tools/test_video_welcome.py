@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as t:
   if command!='audio' and raw and model_label and ram:model_label+=' '+ram
   if raw is None:model.unlink(missing_ok=True)
   else:model.write_bytes(raw.encode()+b'\0')
-  version='V'*27 if command=='crowded' else 'V'*24 if command=='audio' else 'V1.0'
+  version='V'*27 if command=='crowded' else 'V'*24 if command=='audio' else 'V'+(r/'VERSION').read_text().strip()
   release.write_text(version+'\n')
   if command=='crowded':model_label=''
   p=subprocess.Popen([r/'build/avbvideo','--shm',name,'--headless',out,'--ticks',ticks,'--bank',w],env=dict(os.environ,AVB_TEST_RELEASE_FILE=str(release),AVB_TEST_MODEL_FILE=str(model),AVB_TEST_REVISION_FILE=str(revision),AVB_TEST_TTY_ROOT=str(tty),AVB_TEST_USB_BUS=str(bus)))
@@ -107,6 +107,8 @@ with tempfile.TemporaryDirectory() as t:
      assert row(n).crop((384,0,416,48)).tobytes()==row(2).crop((384,0,416,48)).tobytes()
     if columns(7):assert columns(7)[0]==0
     footer=model_label.ljust(32-len(version))+version
+    if not Path('/run/avb-smb-active').exists():
+     assert columns(6)==[i for i,c in enumerate('FILE SHARING: OFF') if c!=' ']
     assert columns(15)==[i for i,c in enumerate(footer) if c!=' ']
     if model_label:assert row(15,green).crop((0,0,len(model_label)*32,48)).getextrema()==(0,170)
     assert row(15,green).crop(((32-len(version))*32,0,1024,48)).getextrema()==(0,170)

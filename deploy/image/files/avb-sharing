@@ -1,0 +1,96 @@
+#!/usr/bin/python3
+"""GPL-2.0-or-later. Set the one AV_Banger share. Run only as administrator."""
+import fcntl
+import os
+from pathlib import Path
+import pwd
+import re
+import subprocess
+import sys
+import tempfile
+
+CONF = Path('/etc/samba/smb.conf')
+AD = Path('/etc/avahi/services/avb-smb.service')
+FILES = Path('/usr/share/avbanger/image')
+MODES = ('disabled', 'protected', 'guest')
+
+
+def config(mode, owner):
+    if mode not in MODES or not re.fullmatch('[a-z_][a-z0-9_-]{0,31}', owner):
+        raise ValueError('Invalid sharing selection or Pi username')
+    base = (FILES/'avb-smb.conf').read_text()
+    global_part, share = base.split('[AVBanger]')
+    header = '# AV_Banger '+mode+'\n'+global_part
+    if mode == 'disabled':
+        return header
+    if mode == 'protected':
+        return (header+' map to guest = Never\n server signing = mandatory\n'
+                ' server smb encrypt = if_required\n[AVBanger]\n'
+                ' guest ok = no\n valid users = '+owner+'\n'+share)
+    return (header+' map to guest = Bad User\n guest account = nobody\n'
+            '[AVBanger]\n guest ok = yes\n guest only = yes\n'+share)
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def write(path, text, validate=False):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode='w', delete=False) as f:
+        temp = Path(f.name)
+        f.write(text)
+    try:
+        if validate:
+            run('testparm', '-s', str(temp))
+        temp.chmod(0o644)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def stop(owner):
+    AD.unlink(missing_ok=True)
+    run('systemctl', 'disable', '--now', 'smbd.service')
+    write(CONF, config('disabled', owner))
+
+
+def change(mode, owner):
+    text = config(mode, owner)
+    stop(owner)
+    if mode == 'disabled':
+        return
+    try:
+        write(CONF, text, True)
+        run('systemctl', 'enable', '--now', 'smbd.service')
+        run('systemctl', 'is-active', '--quiet', 'smbd.service')
+        write(AD, (FILES/'avb-smb.service.xml').read_text())
+    except Exception:
+        stop(owner)
+        raise
+
+
+def main(action):
+    if os.geteuid() != 0:
+        raise PermissionError('Use sudo avb-config')
+    owner = pwd.getpwuid(1000).pw_name
+    with open('/run/avb-sharing.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if action == 'status':
+            active = subprocess.run(['systemctl','is-active','--quiet','smbd.service']).returncode == 0
+            label = CONF.read_text().splitlines()[0] if active else '# AV_Banger disabled'
+            print(next((m for m in MODES if label == '# AV_Banger '+m), 'unknown'))
+            return
+        if action in ('protected','password'):
+            # Read the two hidden entries through stdin, never argv or logs.
+            config('protected', owner)
+            run('smbpasswd', '-s', '-a', owner)
+            if action == 'password':
+                return
+        change(action, owner)
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1])
+    except (OSError, KeyError, IndexError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))

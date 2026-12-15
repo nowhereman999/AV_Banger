@@ -6,7 +6,8 @@ Before=cocomixer.service avbvideo.service avb-edid-recovery.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/avb-update --boot
+ExecStart=/usr/local/libexec/avb-recover boot
+TimeoutStartSec=360
 StandardOutput=journal+console
 StandardError=journal+console
 

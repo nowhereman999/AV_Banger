@@ -2,8 +2,8 @@
 """GPL-2.0-or-later. Safe, allowlisted, checksum-verified updater for AV_Banger.
 
 Supports:
-  avb-update --boot                 Auto-apply /sbdata/avbanger-update.tar.gz on boot
-  avb-update FILE.tar.gz            Apply a local update package
+  avb-update --boot                 Auto-apply /sbdata/avbanger-update.avb on boot
+  avb-update FILE.avb            Apply a local update package
   avb-update --url URL --sha256 HEX Download an HTTPS package, verify SHA256, and apply
   avb-update --rollback             Restore the previous version from /var/backups/avb-prev
 """
@@ -19,6 +19,7 @@ import posixpath
 import re
 import shutil
 import subprocess
+import stat
 import sys
 import tarfile
 import tempfile
@@ -54,6 +55,7 @@ ALLOWED_PATTERNS = (
 
 
 def is_allowed_dest(dest: str) -> bool:
+    if dest == '/usr/local/libexec/avb-recover': return False
     if not dest.startswith('/') or '..' in dest.split('/'):
         return False
     if posixpath.normpath(dest) != dest:
@@ -89,11 +91,11 @@ def root_is_overlay(mounts_path: Path) -> bool:
     return False
 
 
-def write_result(sbdata: Path, ok: bool, message: str) -> None:
+def write_result(sbdata: Path, ok: bool | None, message: str) -> None:
     try:
         sbdata.mkdir(parents=True, exist_ok=True)
         stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-        status = 'SUCCESS' if ok else 'FAILED'
+        status = 'PENDING' if ok is None else 'SUCCESS' if ok else 'FAILED'
         (sbdata / 'UPDATE_RESULT.txt').write_text(
             f'AV_Banger Update Result: {status}\n'
             f'Timestamp: {stamp}\n'
@@ -101,6 +103,57 @@ def write_result(sbdata: Path, ok: bool, message: str) -> None:
         )
     except OSError:
         pass
+
+
+MAGIC = b'AVB-SIGNED-1\n'
+MAX_BYTES = 256 * 1024 * 1024
+
+
+def bounded_copy(src, dst):
+    remaining = MAX_BYTES
+    while chunk := src.read(1024 * 1024):
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise ValueError('Update exceeds size limit')
+        dst.write(chunk)
+
+
+def verify_signed(pkg, key, private):
+    # Never reopen a network-writable file after verification. Only the private
+    # snapshot is passed to tar, and extraction has its own separate directory.
+    if not key.is_file():
+        raise ValueError('Missing trusted update key')
+    payload = private / 'payload.gz'
+    signature = private / 'signature'
+    msg = private / 'message'
+    fd = os.open(pkg, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as src:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+            raise ValueError('Invalid package type or size')
+        header = src.read(len(MAGIC)+8)
+        sig = src.read(64)
+        if len(header) != len(MAGIC)+8 or not header.startswith(MAGIC) or len(sig) != 64:
+            raise ValueError('Signed AV_Banger update required')
+        with payload.open('xb') as dst:
+            bounded_copy(src, dst)
+    signature.write_bytes(sig)
+    msg.write_bytes(header + bytes.fromhex(sha256_file(payload)))
+    result = subprocess.run(['openssl', 'pkeyutl', '-verify', '-rawin', '-pubin',
+                             '-inkey', str(key), '-sigfile', str(signature), '-in', str(msg)],
+                            capture_output=True, timeout=15)
+    if result.returncode:
+        raise ValueError('Invalid update signature')
+    return payload, int.from_bytes(header[-8:], 'big')
+
+
+def authenticate(pkg, root, private):
+    trust = root / 'etc/avb-update'
+    payload, sequence = verify_signed(pkg, trust/'update-signing.pub', private)
+    current = (trust / 'sequence').read_text().strip()
+    if not current.isdecimal() or sequence <= int(current):
+        raise ValueError('Old or repeated update rejected')
+    return payload, sequence
 
 
 def safe_extract_and_verify(pkg: Path, stage: Path, expected_arch: str | None) -> dict:
@@ -112,7 +165,9 @@ def safe_extract_and_verify(pkg: Path, stage: Path, expected_arch: str | None) -
                 raise ValueError(f'Unsafe archive path: {name}')
             if not (m.isfile() or m.isdir()):
                 raise ValueError(f'Non-regular archive member rejected: {name}')
-        tf.extractall(stage)
+        if len(members) > 2048 or sum(m.size for m in members) > 512 * 1024 * 1024:
+            raise ValueError('Expanded update exceeds limits')
+        tf.extractall(stage, filter='data')
 
     manifest_path = stage / 'manifest.json'
     if not manifest_path.is_file():
@@ -187,13 +242,40 @@ def apply_package(
         write_result(sbdata, False, msg)
         return 2
 
-    show_banner(root, 'Installing Update', f'Verifying {pkg.name} checksums...')
+    show_banner(root, 'Installing Update', f'Verifying {pkg.name} signature...')
     expected_arch = None if allow_arch else platform.machine()
     with tempfile.TemporaryDirectory(prefix='avb-update.') as td:
-        stage = Path(td)
+        stage = Path(td) / 'files'
         try:
-            manifest = safe_extract_and_verify(pkg, stage, expected_arch)
+            payload, sequence = authenticate(pkg, root, Path(td))
+            stage.mkdir()
+            manifest = safe_extract_and_verify(payload, stage, expected_arch)
             check_binary_deps(stage, manifest, skip_ldd, root)
+            required = shared = 0
+            for entry in manifest['files']:
+                size = (stage/entry['src']).stat().st_size
+                if entry['dest'].startswith('/sbdata/'):
+                    shared += size
+                else:
+                    dest_path = root/entry['dest'][1:]
+                    required += size + (dest_path.stat().st_size if dest_path.exists() else 0)
+            if shutil.disk_usage(root).free < required+shared+16*1024**2 or (
+                    shared and shutil.disk_usage(sbdata).free < shared+1024**2):
+                raise ValueError('Insufficient space for update and backup')
+            if (root/'var/backups/avb-prev/pending').exists():
+                raise ValueError('Previous installation awaiting health check')
+            if root == Path('/') and not boot_mode:
+                # Direct and HTTPS installs use the same supervised boot path.
+                dest = sbdata/'avbanger-update.avb'
+                if find_boot_package(sbdata):
+                    raise ValueError('An update is already queued')
+                with tempfile.NamedTemporaryFile(dir=sbdata,delete=False) as out:
+                    out.write(MAGIC+sequence.to_bytes(8,'big')+(Path(td)/'signature').read_bytes())
+                    with payload.open('rb') as src:
+                        shutil.copyfileobj(src,out)
+                os.replace(out.name,dest)
+                print('Signed update queued. Reboot to install.')
+                return 0
         except Exception as e:
             msg = f'Verification failed ({e}). Existing AV_Banger system untouched.'
             print(f'ERROR: {msg}', file=sys.stderr)
@@ -222,7 +304,7 @@ def apply_package(
                     b_path = backup_dir / 'files' / b_rel
                     b_path.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(target, b_path)
-                rollback_entries.append({'dest': dest, 'existed': existed, 'backup': f'files/{b_rel}' if existed else ''})
+                rollback_entries.append({'sha256': sha256_file(b_path) if existed else '', 'dest': dest, 'existed': existed, 'backup': f'files/{b_rel}' if existed else ''})
 
         (backup_dir / 'rollback.json').write_text(json.dumps({
             'replaced_by': version,
@@ -230,6 +312,14 @@ def apply_package(
             'files': rollback_entries,
         }, indent=2) + '\n')
 
+        if root == Path('/'): os.sync()
+        (backup_dir/'pending').write_text(version+'\n')
+        state = root / 'etc/avb-update/sequence'
+        pending = state.with_suffix('.new')
+        pending.write_text(str(sequence) + '\n')
+        os.replace(pending, state)
+
+        if root == Path('/'): os.sync()
         show_banner(root, 'Installing Update', f'Installing AV_Banger {version} ({len(manifest["files"])} files)...')
         for entry in manifest['files']:
             dest = entry['dest']
@@ -249,7 +339,7 @@ def apply_package(
     msg = f'Upgraded to {version} (rev {revision}, {len(manifest["files"])} files updated).'
     print(f'AV_Banger update complete: {msg}')
     show_banner(root, 'Update Complete', f'AV_Banger {version} installed! Starting AV_Banger...')
-    write_result(sbdata, True, msg)
+    write_result(sbdata, None, msg+' Checking startup.')
     if boot_mode:
         archive_pkg(pkg, sbdata / 'updates/applied', version)
     return 0
@@ -259,7 +349,7 @@ def archive_pkg(pkg: Path, dest_dir: Path, tag: str) -> None:
     try:
         dest_dir.mkdir(parents=True, exist_ok=True)
         safe_tag = re.sub(r'[^A-Za-z0-9_.-]+', '_', tag)[:40]
-        dst = dest_dir / f'avbanger-update-{safe_tag}.tar.gz'
+        dst = dest_dir / f'avbanger-update-{safe_tag}.avb'
         shutil.move(str(pkg), str(dst))
     except OSError:
         pass
@@ -289,6 +379,7 @@ def rollback(root: Path, sbdata: Path, mounts_path: Path = Path('/proc/mounts'))
             target.unlink()
     if root == Path('/'):
         subprocess.run(['sync'], check=False)
+    (backup_dir/'pending').unlink(missing_ok=True)
     msg = f"Rolled back update {meta.get('replaced_by', 'unknown')}."
     print(msg)
     write_result(sbdata, True, msg)
@@ -299,14 +390,14 @@ def download_https(url: str, expected_sha256: str, dest: Path) -> None:
     if not url.startswith('https://'):
         raise ValueError('Only https:// URLs are allowed for online updates')
     with urllib.request.urlopen(url, timeout=60) as resp, dest.open('wb') as out:
-        shutil.copyfileobj(resp, out)
+        bounded_copy(resp, out)
     got = sha256_file(dest)
     if got.lower() != expected_sha256.lower():
         raise ValueError(f'Downloaded file SHA256 mismatch: expected {expected_sha256}, got {got}')
 
 
 def find_boot_package(sbdata: Path) -> Path | None:
-    for candidate in (sbdata / 'avbanger-update.tar.gz', sbdata / 'updates/avbanger-update.tar.gz'):
+    for candidate in (sbdata / 'avbanger-update.avb', sbdata / 'updates/avbanger-update.avb'):
         if candidate.is_file():
             return candidate
     return None
@@ -375,13 +466,123 @@ def seed_meteor(root, sbdata):
                 out.write(data)
 
 
+ALSA_FIXED = "e17f53c8923c96e30d5d925f9d525235f2e2da8d084591e33993c2a05f0cb0e0"
+# Pi 4 hardware compatibility. Runs from the trusted boot/post-install path.
+BT_PATH = 'platform-soc-amba-fe201000.serial:bluetooth'
+ALSA_RULE = '90-alsa-restore.rules'
+ALSA_BAD = '78db137bced7b3e9ea57659d098f49ee8636e665bb856af929164cbf80b67880'
+
+
+def publish_default(path, data):
+    # Never follow or replace an existing local configuration.
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        tmp = Path(directory) / 'default'
+        tmp.write_bytes(data)
+        tmp.chmod(0o644)
+        os.link(tmp, path)
+
+
+def pi4_radio(root):
+    marker = root / 'etc/avb-update/pi4-radio-initialized'
+    if marker.exists():
+        return
+    state = root / 'var/lib/systemd/rfkill' / BT_PATH
+    if not state.exists():
+        state.parent.mkdir(parents=True, exist_ok=True)
+        publish_default(state, b'0\n')
+    if state.read_bytes().strip() == b'1':
+        # Only migrate the previously missing onboard Pi 4 state. If absent,
+        # defer until this adapter is attached. Never write another radio.
+        for dev in (root / 'sys/class/rfkill').glob('rfkill*'):
+            if (dev / 'type').read_text().strip() != 'bluetooth':
+                continue
+            if '/soc/fe201000.serial/' not in dev.resolve().as_posix():
+                continue
+            if (dev / 'hard').read_text().strip() != '0':
+                return
+            (dev / 'soft').write_text('0\n')
+            if (dev / 'soft').read_text().strip() != '0':
+                return
+            print('AV_Banger: restored Pi 4 Bluetooth default')
+            break
+        else:
+            return
+    publish_default(marker, b'1\n')
+
+
+def alsa_restore(root):
+    local = root / 'etc/udev/rules.d' / ALSA_RULE
+    vendor = root / 'usr/lib/udev/rules.d' / ALSA_RULE
+    if local.is_symlink():
+        return
+    data = vendor.read_bytes() if vendor.exists() else b''
+    # Recognize our own generated override even after an alsa-utils upgrade.
+    if local.exists():
+        if hashlib.sha256(local.read_bytes()).hexdigest() == ALSA_FIXED and hashlib.sha256(data).hexdigest() != ALSA_BAD:
+            local.unlink()
+        return
+    if hashlib.sha256(data).hexdigest() == ALSA_BAD:
+        fixed = data.replace(b'LABEL="alsa_restore_go"\nTEST', b'LABEL="alsa_restore_std"\nTEST')
+        if hashlib.sha256(fixed).hexdigest() == ALSA_FIXED:
+            publish_default(local, fixed)
+            print('AV_Banger: corrected ALSA restore rule for subsequent boots')
+
+
+# logind can still open devices after TAG-="power-switch" because TAGS
+# retains historical tags. Hide the key classification only while the
+# distro's 70-power-switch.rules runs, then restore it for input clients.
+REMOTE_RULES = {
+    '70-power-switch-avb.rules': (
+        b'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", '
+        b'ENV{ID_BUS}=="bluetooth", ENV{ID_INPUT_KEY}=="1", '
+        b'ENV{ID_INPUT_KEYBOARD}!="1", ATTRS{name}==i"*remote*", '
+        b'ENV{.AVB_REMOTE_KEY}="1", ENV{ID_INPUT_KEY}=""\n'
+    ),
+    '70-power-switch_avb.rules': (
+        b'ENV{.AVB_REMOTE_KEY}=="1", ENV{ID_INPUT_KEY}="1"\n'
+    ),
+}
+
+
+def remote_power(root):
+    directory = root / 'etc/udev/rules.d'
+    pending = []
+    for name, data in REMOTE_RULES.items():
+        path = directory / name
+        if path.is_symlink() or (path.exists() and path.read_bytes() != data):
+            print(f'AV_Banger: keeping local override {path}', file=sys.stderr)
+            return
+        if not path.exists():
+            pending.append((path, data))
+    if not pending:
+        return
+    # Publish the restore rule first in case installation is interrupted.
+    for path, data in reversed(pending):
+        publish_default(path, data)
+    if root == Path('/'):
+        # Current logind may retain an open fd until the remote reconnects.
+        try:
+            subprocess.run(['udevadm', 'control', '--reload'], timeout=5, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f'AV_Banger: udev reload deferred until reboot: {exc}', file=sys.stderr)
+        print('AV_Banger: reconnect Bluetooth remotes before using Power')
+
+
+def hardware_defaults(root):
+    for action in (pi4_radio, alsa_restore, remote_power):
+        try:
+            action(root)
+        except OSError as error:
+            print(f'AV_Banger: {action.__name__}: {error}', file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description='Apply a verified AV_Banger update package.')
-    ap.add_argument('package', nargs='?', help='Path to avbanger-update.tar.gz')
+    ap.add_argument('package', nargs='?', help='Path to avbanger-update.avb')
     ap.add_argument('--post-install', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--boot', action='store_true', help='Auto-apply package from /sbdata on boot')
     ap.add_argument('--rollback', action='store_true', help='Restore previous backup')
-    ap.add_argument('--url', help='HTTPS URL to download avbanger-update.tar.gz')
+    ap.add_argument('--url', help='HTTPS URL to download avbanger-update.avb')
     ap.add_argument('--sha256', help='Expected SHA256 hex digest (required with --url)')
     ap.add_argument('--root', type=Path, default=Path('/'), help=argparse.SUPPRESS)
     ap.add_argument('--sbdata', type=Path, default=None, help=argparse.SUPPRESS)
@@ -413,6 +614,7 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, subprocess.TimeoutExpired):
                 pass
         if root == Path('/'):
+            hardware_defaults(root)
             recover_missing_ssh_keys(root)
             start_usb_watch(root)
         if args.post_install:
@@ -427,7 +629,7 @@ def main(argv: list[str] | None = None) -> int:
             print('ERROR: --sha256 is required with --url', file=sys.stderr)
             return 1
         with tempfile.TemporaryDirectory(prefix='avb-dl.') as td:
-            dl = Path(td) / 'avbanger-update.tar.gz'
+            dl = Path(td) / 'avbanger-update.avb'
             try:
                 download_https(args.url, args.sha256, dl)
             except Exception as e:

@@ -14,7 +14,7 @@ if [[ -s /tmp/avb-kernel-headers ]]; then
 fi
 apt-mark showmanual > /tmp/avb-before-manual
 apt-get update
-apt-get install -y --no-install-recommends build-essential cmake pkg-config git curl python3 \
+apt-get install -y --no-install-recommends build-essential cmake pkg-config git curl nftables openssl python3 \
  zlib1g-dev libasound2-dev libsndfile1-dev libglib2.0-dev libsystemd-dev \
  libsidplayfp-dev libopenmpt-dev libgme-dev libadplug-dev libbinio-dev \
  libsdl2-dev libpng-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev alsa-utils flite libegl1 libgles2 libgbm1 libgl1-mesa-dri samba samba-vfs-modules avahi-daemon exfatprogs
@@ -58,9 +58,23 @@ runtime=/usr/share/avbanger/image
 install -m755 "$runtime"/avb-{usb-watch,bootlog,identity,launch,edid-recovery,sbdata-seed,boot-banner} /usr/local/libexec/
 install -m755 "$runtime/avb-power" /usr/local/sbin/
 install -m755 "$runtime/avb-ro-root" /usr/local/sbin/
+install -d -m755 /etc/avb-update
+openssl pkey -pubin -in "$runtime/update-signing.pub" -noout
+install -m644 "$runtime/update-signing.pub" /etc/avb-update/
+install -m644 "$runtime/update-sequence" /etc/avb-update/sequence
+install -m755 "$runtime/avb-recover" /usr/local/libexec/
 install -m755 "$runtime/avb-update" /usr/local/sbin/
-install -m440 "$runtime/avb-power.sudoers" /etc/sudoers.d/avb-power
-visudo -cf /etc/sudoers.d/avb-power
+# Preseed the onboard radio and matching udev rule before the first boot.
+python3 - <<'HARDWARE'
+from pathlib import Path
+import runpy
+api = runpy.run_path('/usr/local/sbin/avb-update')
+root = Path('/')
+api['pi4_radio'](root)
+api['alsa_restore'](root)
+api['remote_power'](root)
+HARDWARE
+install -m644 "$runtime/avb-firewall.nft" /etc/avb-firewall.nft
 install -m755 "$runtime/avb-status" /usr/local/bin/
 install -m644 "$runtime"/*.service /etc/systemd/system/
 cat "$runtime/boot-config.txt" >> /boot/firmware/config.txt
@@ -75,7 +89,7 @@ p.write_text(' '.join(tokens)+'\n')
 PY
 bash "$runtime/install-firstboot.sh"
 bash "$runtime/install-sharing-console.sh"
-systemctl enable avb-usb-watch.service avb-bootlog.service avb-identity.service avb-sbdata-seed.service avb-updater.service cocomixer.service avbvideo.service avb-edid-recovery.service
+systemctl enable avb-update-health.service avb-firewall.service avb-usb-watch.service avb-bootlog.service avb-identity.service avb-sbdata-seed.service avb-updater.service cocomixer.service avbvideo.service avb-edid-recovery.service
 systemctl mask NetworkManager-wait-online.service apt-daily.timer apt-daily-upgrade.timer
 # Keep Bluetooth functionality, but never put discovery or networking ahead of audio.
 install -d /etc/systemd/system/bluetooth.service.d
@@ -84,7 +98,7 @@ printf '[Unit]\nAfter=cocomixer.service\n' > /etc/systemd/system/bluetooth.servi
 python3 - <<'PY' > /tmp/avb-runtime-packages
 import subprocess,os
 # SDL loads EGL/GLES/GBM and Mesa drivers dynamically; ldd cannot discover these.
-packages={'samba','samba-vfs-modules','avahi-daemon','exfatprogs','alsa-utils','flite','python3','libegl1','libgles2','libgbm1','libgl1-mesa-dri'}
+packages={'nftables','openssl','samba','samba-vfs-modules','avahi-daemon','exfatprogs','alsa-utils','flite','python3','libegl1','libgles2','libgbm1','libgl1-mesa-dri'}
 for executable in ['/opt/avbanger/avbangerd','/opt/avbanger/avbvideo','/opt/avbanger/avbctl','/opt/avbanger/deps/fluidsynth/lib/libfluidsynth.so']:
  output=subprocess.check_output(['ldd',executable],text=True)
  if 'not found' in output:raise SystemExit(output)

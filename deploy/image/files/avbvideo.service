@@ -4,6 +4,25 @@ Requires=avb-identity.service
 Wants=cocomixer.service
 After=local-fs.target avb-identity.service cocomixer.service
 [Service]
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+IPAddressDeny=any
+PrivateTmp=yes
+RuntimeDirectory=avbvideo-cache
+RuntimeDirectoryMode=0700
+Environment=XDG_CACHE_HOME=/run/avbvideo-cache
+InaccessiblePaths=-/run/avb-display -/var/lib/avbanger
+ReadWritePaths=/dev/shm -/sbdata/grab -/sbdata/pic
 User=avb
 SupplementaryGroups=video render
 Environment=SDL_VIDEODRIVER=kmsdrm

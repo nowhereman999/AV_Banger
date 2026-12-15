@@ -1,6 +1,6 @@
 # AV_Banger contributor and AI handoff
 
-Read this first. V1.0 is the product version. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+Read this first. The V1.0.1 release build uses sequence 7. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
 
 ## Follow a command through the system
 
@@ -55,7 +55,7 @@ building MDX. Check a fresh Linux link map and run CHIP 201, a live register
 test, real-world songs and simultaneous MIDI on both Pi 3 and Pi 4.
 The update builder checks the audio marker and bundled licence. Never
 publish a pre-migration image or reuse a daemon from the earlier V1.0 kit.
-The V1.0 package inventory is in [distribution notes](docs/DISTRIBUTION.md).
+The V1.0.1 package inventory is in [distribution notes](docs/DISTRIBUTION.md).
 
 The full Pi 4 build passed 25 offline register audio checks on 14 December
 2026. Keep the parser guard named `require_stream` because Debian's GME
@@ -70,16 +70,12 @@ For recipe tests use a clean pi-gen checkout at the revision in `deploy/image/pi
 
 ```sh
 python3 tools/image/test_prepare.py --pi-gen "$PI_GEN" --disks "$DISKS"
-python3 tools/image/prepare.py --pi-gen "$PI_GEN" --disks "$DISKS" --out build/pi-gen-v1 --version 20261214-v1.0
+python3 tools/image/prepare.py --pi-gen "$PI_GEN" --disks "$DISKS" --out build/pi-gen-v1 --version 20261215-v1.0.1
 ```
 
-Use a new output path for each run. This prepares a base recipe. The V1.0 test image was assembled from the RC12 base plus a cumulative update. A fresh pi-gen build still needs comparison with the packaged payload. Run `tools/image/build.sh` only on a dedicated Linux build host. See `tools/image/make_update.py --help` for cumulative inputs and `tools/image/verify_ext4_payload.py --help` for offline verification. A local Imager manifest embeds the file location. Generate a separate manifest with an HTTPS URL for a published release.
+Use a new output path for each run. This prepares a base recipe. A fresh pi-gen build still needs comparison with the packaged payload. Run `tools/image/build.sh` only on a dedicated Linux build host. See `tools/image/make_update.py --help` for cumulative inputs and `tools/image/verify_ext4_payload.py --help` for offline verification. A local Imager manifest embeds the file location. Generate a separate manifest with an HTTPS URL for a published release.
 
 ## Hardware checks and next work
-
-On 14 December 2026 the tester confirmed both a fresh V1.0 installation
-and a direct RC11 to V1.0 upgrade on hardware (build `a448f4e`).
-The RC12 upgrade and rollback were simulated. Pi 5 remains unverified.
 
 1. Use a spare card. Check first-boot expansion, automatic setup and the text fallback separately. Test READY with and without HDMI audio, then swap displays. Check console access with Ctrl+Alt+F2 and restore with `sudo avb-display mirror`.
 2. Test MUSIC 201 and STOP before video. Confirm text, backspace, LIST and idle cursor. CoCo 1 uses 38,400 baud, CoCo 2 uses 57,600 and CoCo 3 negotiates 115,200. Test the matching disk and run MIRTEST where supplied. Expect PASS 100. Reboot only the Pi, wait for READY and retry the loader once.
@@ -87,3 +83,64 @@ The RC12 upgrade and rollback were simulated. Pi 5 remains unverified.
 4. For future releases repeat the [licensing review](docs/LICENSES.md), collect matching sources and notices, verify archive checksums and test a real upgrade plus fresh boot. Pi 5 is unverified. Prior component tests do not qualify a new image.
 
 Treat all machines as user-owned. This document grants no deployment or publishing permission. Never commit private keys, machine paths, network details, personal logs, local Imager manifests, customized cards or ROMs. Only publish HTTPS manifests. Verify both compressed and extracted image hashes. Preserve the frozen release files and use a new version for future changes. Use a clean build image. Keep private troubleshooting notes outside the repository.
+
+## Release acceptance
+
+Keep V1.0 and V1.0.1 sequence 7 immutable. Preserve the trusted public key.
+Read [signed updates](docs/SIGNED_UPDATES.md) and [maintenance](docs/SECURITY_MAINTENANCE.md).
+Raise the signed sequence for new builds. Update VERSION and the renderer's
+RELEASE_VERSION.md input, rebuild and package the renderer for both paths.
+Visually confirm the intended READY version on fresh and upgraded hardware.
+Record simulated, file-based and physical results separately.
+
+## V1.0.1 results
+
+Local tests covered upgrades from sequences 2 through 6, recovery, payload
+hashes, sharing, hardware defaults, EDID and signing. A spare Pi 4 also
+passed an induced failed-update recovery during development.
+On the Pi 4 the Finder upgrade from 5 to 7 passed startup checks and all 47
+files matched. READY appeared and its version input read V1.0.1. The identical sequence 5
+renderer displayed V1.0.1 on a signed upgrade. The exact footer on the
+sequence 7 upgrade was not separately transcribed. The revised F3 login
+worked after more than 90 seconds at Password. MIRTEST passed 100 and
+SHIELD Power returned 116 without shutdown.
+
+The BASIC regression suite passed. Run `tools/test_mirror_pair.py` with
+`--out` pointing to a directory containing both builders' mirror disks,
+`--rom-dir` and `--xroar` for the instrumented emulator. All six release
+targets and development M2R32 passed simulated discovery, acceptance,
+POWER 116 and exit. The older M2R64B and M2R64C also passed using their
+existing helpers.
+
+On 2026-12-15 the Pi 4 paired with an NVIDIA SHIELD remote through PAIR.
+After reboot the remote reconnected automatically and PAIR went directly
+to button testing. Power returned 116 and the Pi stayed on both before
+and after reboot. The new boot logs showed AV_Banger claiming the remote
+as pad 0. Bluetooth reported it bonded, trusted and connected. The remote
+had no power-switch tag. Bluetooth, cocomixer and avbvideo were active.
+
+### Fresh sequence 7 Pi 4 check
+
+The tester confirmed V1.0.1 on READY after a fresh flash. Live SSH checks
+confirmed sequence 7 at cfb2aed, the trusted key, all 47 payload files,
+all six disk checksums, both remote rules, the F3 unit and banner, and
+all 533 expected Linux package versions. No failed units or AV_Banger
+service restarts. The daemon and renderer ran without effective capabilities
+and with NoNewPrivs. Sharing was disabled. Wi-Fi connected and the clock
+synchronized despite the known registration and bgscan warnings.
+
+Insignia EDID recovery used checksum 0x80. Both EDID blocks passed checksum
+validation. KMS reported 1080p60. The daemon selected stereo HDMI output 8
+and the PL2303. Bluetooth was powered with no paired devices. See the physical results below.
+
+The tester's privileged check confirmed the expected active firewall,
+identity, Imager and setup completion markers, no pending rollback,
+matching running binaries and advancing recovery heartbeats.
+
+### Fresh sequence 7 Pi 4 physical follow-up
+
+The tester confirmed the remaining fresh-card checklist passed, including
+the extended F3 login wait, protected sharing, MIRROR, MIRTEST PASS 100,
+HDMI music without an explicit route, SHIELD pairing and Power 116.
+READY displayed V1.0.1 on the fresh card. Sequence 7 was tested on Pi 4.
+Earlier Pi 3 results are separate. Pi 5 remains unverified.

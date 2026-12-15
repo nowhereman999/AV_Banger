@@ -40,6 +40,7 @@ typedef struct {
     int holding, realtime;
     int welcome, welcome_state, welcome_audio;
     char monitor_name[32], release[33], pi_model[8], ram[6];
+    int sharing;
     char welcome_ip[32], welcome_host[32];
     uint64_t welcome_net_at, welcome_usb_at;
     const char *tty_root, *usb_bus;
@@ -402,6 +403,8 @@ static void welcome_update(renderer *r,uint64_t now)
     if (!r->welcome_net_at || now>=r->welcome_net_at) {
         r->welcome_net_at=now+2000000ULL;
         char ip[32], host[32];
+        int sharing=access("/run/avb-smb-active",F_OK)==0;
+        if(sharing!=r->sharing) { changed=1; r->sharing=sharing; }
         welcome_net_probe(ip,host);
         if (strcmp(ip,r->welcome_ip) || strcmp(host,r->welcome_host)) {
             snprintf(r->welcome_ip,sizeof r->welcome_ip,"%s",ip);
@@ -424,7 +427,11 @@ static void welcome_update(renderer *r,uint64_t now)
     if(audio) snprintf(line,sizeof line,"AUDIO DEVICE: HDMI %d CHANNELS",audio);
     else snprintf(line,sizeof line,"AUDIO DEVICE: HDMI INACTIVE");
     welcome_line(&r->s,4,line,0);
-    if(r->welcome_ip[0]) {
+    if(!r->sharing) {
+        welcome_line(&r->s,6,"FILE SHARING: OFF",0);
+        snprintf(line,sizeof line,"IP: %s",r->welcome_ip[0]?r->welcome_ip:"NETWORK OFFLINE");
+        welcome_line(&r->s,7,line,0);
+    } else if(r->welcome_ip[0]) {
         if(r->welcome_host[0] && strlen(r->welcome_host)<=20) {
             snprintf(line,sizeof line,"SMB://%.20s.LOCAL",r->welcome_host);
             welcome_line(&r->s,6,line,0);
@@ -510,6 +517,9 @@ static int live(renderer *r,const char *name)
     int hotplug=((driver && !strcmp(driver,"kmsdrm")) || getenv("AVB_TEST_DRM_ROOT")) && !getenv("COCOWAR_WINDOWED");
     display_watch watch={0};
     uint64_t poll_at=0,retry_at=0;
+    int setup=0;
+    const char *setup_path=getenv("AVB_TEST_DRM_ROOT")?getenv("AVB_TEST_SETUP_PATH"):NULL;
+    if(!setup_path) setup_path="/run/avb-local-setup";
 #ifdef __linux__
     SDL_SetHint(SDL_HINT_RENDER_DRIVER,"opengles2");
 #endif
@@ -523,8 +533,10 @@ static int live(renderer *r,const char *name)
         advance(r,name,start,now,&attempt,fps);
         if (hotplug && now>=poll_at) {
             poll_at=now+250000;
-            if (display_changed(&watch,display_signature(),now)) {
-                fprintf(stderr,"avbvideo: HDMI connection changed; refreshing display\n");
+            int previous=setup;
+            setup=access(setup_path,F_OK)==0;
+            if ((!previous && setup) || (!setup && display_changed(&watch,display_signature(),now))) {
+                fprintf(stderr,"avbvideo: %s\n",setup?"yielding display for setup":"HDMI connection changed; refreshing display");
                 movie_reset_texture(r->movie);
                 SDL_DestroyTexture(texture); texture=NULL;
                 SDL_DestroyRenderer(gpu); gpu=NULL;
@@ -533,6 +545,8 @@ static int live(renderer *r,const char *name)
                 retry_at=now;
             }
         }
+        /* Keep draining the shared scene while the authenticated console owns KMS. */
+        if (setup) { SDL_Delay(10); continue; }
         if (!gpu) {
             if (now<retry_at) { SDL_Delay(2); continue; }
             if (hotplug && (!display_connected() || display_signature()!=watch.accepted)) {

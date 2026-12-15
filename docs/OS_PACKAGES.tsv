@@ -67,7 +67,7 @@ ffmpeg	8:7.1.6-0+deb13u1+rpt1	libavcodec61,libavformat61,libavutil59,libswresamp
 fftw3	3.3.10-2	libfftw3-single3
 file	1:5.46-5	file,libmagic-mgc,libmagic1t64
 findutils	4.10.0-3	findutils
-firmware-nonfree	1:20260519-1~bpo13+1+rpt3	firmware-atheros,firmware-brcm80211,firmware-libertas,firmware-mediatek,firmware-realtek
+firmware-nonfree	1:20260519-1~bpo13+1+rpt4	firmware-atheros,firmware-brcm80211,firmware-libertas,firmware-mediatek,firmware-realtek
 flac	1.5.0+ds-2	libflac14
 flite	2.2-7	flite,libflite1
 fmtlib	10.1.1+ds1-4	libfmt10
@@ -230,7 +230,7 @@ net-tools	2.10-1.3	net-tools
 netbase	6.5	netbase
 netplan.io	1.1.2-7+rpt1	libnetplan1,netplan-generator,netplan.io,python3-netplan
 nettle	3.10.1-1	libhogweed6t64,libnettle8t64
-network-manager	1.52.1-1+rpt4	libnm0,network-manager
+network-manager	1.52.1-1+rpt5	libnm0,network-manager
 newt	0.52.25-1	libnewt0.52,whiptail
 nftables	1.1.3-1	libnftables1,nftables
 nghttp2	1.64.0-1.1+deb13u2	libnghttp2-14
@@ -242,7 +242,7 @@ ocl-icd	2.3.3-1	ocl-icd-libopencl1
 openjpeg2	2.5.3-2.1~deb13u2	libopenjp2-7
 openldap	2.6.10+dfsg-1	libldap2
 openssh	1:10.0p1-7+deb13u4	openssh-client,openssh-server,openssh-sftp-server,ssh
-openssl	3.5.10-1~deb13u1	libssl3t64,openssl,openssl-provider-legacy
+openssl	3.5.10-1~deb13u1+rpt1	libssl3t64,openssl,openssl-provider-legacy
 opus	1.5.2-2	libopus0
 ossp-uuid	1.6.4-1	libossp-uuid16,uuid
 p11-kit	0.25.5-3	libp11-kit0
@@ -282,7 +282,7 @@ rtmpdump	2.4+20151223.gitfa8646d.1-2	librtmp1
 rust-rav1e	0.7.1-9	librav1e0.7
 rust-sequoia-sqv	1.3.0-3	sqv
 rust-zram-generator	1.2.1-2	systemd-zram-generator
-samba	2:4.22.11+dfsg-0+deb13u1	libldb2,libtalloc2,libtdb1,libtevent0t64,libwbclient0,samba,samba-common,samba-common-bin,samba-libs,samba-vfs-modules
+samba	2:4.22.11+dfsg-0+deb13u2	libldb2,libtalloc2,libtdb1,libtevent0t64,libwbclient0,samba,samba-common,samba-common-bin,samba-libs,samba-vfs-modules
 sed	4.9-2+deb13u1	sed
 sensible-utils	0.0.25	sensible-utils
 shadow	1:4.17.4-2+deb13u1	login.defs,passwd
@@ -316,7 +316,7 @@ wayland	1.24.0-2~bpo13+1~rpt1	libwayland-client0,libwayland-cursor0,libwayland-e
 what-is-python	15	python-is-python3
 wireless-regdb	2026.09.03-1~deb13u1	wireless-regdb
 wireless-tools	30~pre9-18	libiw30t64,wireless-tools
-wpa	2:2.10-24+rpt3	wpasupplicant
+wpa	2:2.10-24+rpt3+deb13u2	wpasupplicant
 wtmpdb	0.73.0-3+deb13u1	libwtmpdb0
 x264	2:0.164.3108+git31e19f9-2	libx264-164
 x265	4.1-2	libx265-215

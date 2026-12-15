@@ -1,0 +1,152 @@
+#!/usr/bin/python3
+"""GPL-2.0-or-later. Independent boot supervisor, outside the update allowlist."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+BACKUP = Path('var/backups/avb-prev')
+SERVICES = ['cocomixer.service', 'avbvideo.service']
+
+
+def sync(root):
+    if root == Path('/'):
+        os.sync()
+
+
+def report(root, message):
+    print(message, flush=True)
+    try:
+        path = root/'sbdata/UPDATE_RESULT.txt'
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode='w') as f:
+            f.write(message+'\n')
+        os.replace(f.name, path)
+    except OSError as exc:
+        print('Status file unavailable:',exc)
+
+
+def restore(root, reason):
+    folder = root/BACKUP
+    meta = json.loads((folder/'rollback.json').read_text())
+    # Validate every root-owned backup before touching any destination.
+    entries = []
+    for entry in meta['files']:
+        dest = entry['dest']
+        if not dest.startswith(('/usr/local/', '/usr/share/avbanger/', '/opt/avbanger/')) or '..' in Path(dest).parts:
+            raise ValueError('Invalid recovery destination')
+        target = root/dest[1:]
+        src = folder/'files'/dest[1:] if entry['existed'] else None
+        if src and (not src.is_file() or hashlib.sha256(src.read_bytes()).hexdigest()!=entry['sha256']):
+            raise ValueError('Backup verification failed for '+dest)
+        entries.append((src,target))
+    for src,target in entries:
+        if src:
+            tmp = target.with_name('.'+target.name+'.avb-restore')
+            shutil.copy2(src,tmp)
+            os.replace(tmp,target)
+        else:
+            target.unlink(missing_ok=True)
+    sync(root)
+    (folder/'pending').unlink(missing_ok=True)
+    sync(root)
+    report(root,'ROLLED BACK '+meta['replaced_by']+' — '+reason+'. Check shared disks separately.')
+
+
+def sample():
+    pids = []
+    for unit in SERVICES:
+        result = subprocess.run(['systemctl','show','-p','MainPID','--value',unit],
+                                capture_output=True,text=True,timeout=4)
+        pid = result.stdout.strip()
+        if result.returncode or not pid.isdecimal() or int(pid)<1:
+            return None
+        pids.append(pid)
+    # An unplugged adapter intentionally holds avb-launch before daemon exec.
+    if b'/usr/local/libexec/avb-launch' in Path('/proc',pids[0],'cmdline').read_bytes().split(b'\0'):
+        if not any(Path('/dev').glob('ttyUSB*')) and not any(Path('/dev').glob('ttyACM*')):
+            return (pids, None)
+        return None
+    fd = os.open('/dev/shm/avbvideo',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        data = os.read(fd,32)
+    finally:
+        os.close(fd)
+    if len(data)!=32 or data[:4]!=b'AVB1':
+        return None
+    return pids,struct.unpack_from('<II',data,24)
+
+
+def healthy(probe=sample, pause=time.sleep, attempts=40):
+    last = None
+    stable = 0
+    for _ in range(attempts):
+        try:
+            current = probe()
+        except (OSError, subprocess.TimeoutExpired):
+            current = None
+        if current and last and current[0]==last[0] and (
+            current[1] is last[1] is None or
+            (current[1] and last[1] and all(a and a!=b for a,b in zip(current[1],last[1])))):
+            stable += 1
+            if stable >= 5:
+                return True
+        else:
+            stable = 0
+        last = current
+        pause(1)
+    return False
+
+
+def boot(root, run):
+    pending = root/BACKUP/'pending'
+    if pending.exists():
+        restore(root,'previous update interrupted')
+        return
+    try:
+        result = run()
+    except (OSError, subprocess.TimeoutExpired):
+        if not pending.exists():
+            raise
+        result = 1
+    if result and pending.exists():
+        restore(root,'installation failed')
+    elif result:
+        print('Update skipped. See updater log.',flush=True)
+
+
+def confirm(root, check, ctl):
+    folder = root/BACKUP
+    if not (folder/'pending').exists():
+        return
+    if check():
+        version = json.loads((folder/'rollback.json').read_text())['replaced_by']
+        sync(root)
+        (folder/'pending').unlink()
+        sync(root)
+        report(root,'SUCCESS '+version+' — startup checks passed')
+        return
+    ctl('stop')
+    restore(root,'startup checks failed')
+    ctl('reset-failed')
+    ctl('start')
+
+
+if __name__=='__main__':
+    root = Path('/')
+    if sys.argv[1:] == ['boot']:
+        boot(root,lambda:subprocess.run(['/usr/local/sbin/avb-update','--boot'],timeout=240).returncode)
+    elif sys.argv[1:] == ['check']:
+        def control(op):
+            subprocess.run(['systemctl',op,*SERVICES],check=True,timeout=45)
+        confirm(root,healthy,control)
+    else:
+        sys.exit(2)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify AV_Banger startup after a signed update
+After=avb-updater.service cocomixer.service avbvideo.service
+ConditionPathExists=/var/backups/avb-prev/pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/avb-recover check
+TimeoutStartSec=240
+
+[Install]
+WantedBy=multi-user.target

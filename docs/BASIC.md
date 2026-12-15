@@ -408,6 +408,27 @@ lower the top of memory (MEMSIZ, bytes 39–40 / `$0027`–`$0028` in the same U
 
 ## Bluetooth pairing: PAIR (CAPS3 `0008`)
 
+### Pair and test a SHIELD remote from a mirror disk
+
+Use a disk containing `PAIR.BAS`. On a CoCo 1 or 2 run `RUN"MIRROR"`. On a CoCo 3 use
+`RUN"AVBMIR3"`. At the OK prompt enter `RUN"PAIR"`. The program uses the resident
+helper to read replies. It leaves the serial speed and the helper unchanged.
+
+1. Press **P** on the CoCo to scan. On the SHIELD remote hold **Home + Back** together
+   until the light flashes. The Pi offers one nearby controller at a time.
+2. Check the name (up to 16 characters). Press **Y** on the CoCo only for your
+   remote. **N** skips a different device. If a confirmation code appears, verify it
+   before accepting. Devices requiring PIN entry need a separate pairing client.
+3. When connected, press arrows and Select. Look for UP 103, DOWN 108 and SELECT
+   with its button code. Starting with V1.0.1 sequence 5 a short SHIELD Power press should
+   report POWER 116 and leave the Pi running. Earlier builds can shut down.
+4. **Q** returns to BASIC. An unfinished discovery window expires automatically.
+   To retest a paired remote, wake it with an arrow and run `RUN"PAIR"` again.
+   A connected remote goes straight to the tester. Press **T** to wait for reconnection
+   if the menu appears.
+
+### Pairing command reference
+
 `PRINT #-2,"PAIR"` opens a 60-second pairing window on the Pi (discoverable and pairable only
 during that window; then it closes by itself). While the window is open the Pi also *scans* for
 HID devices (an Apple keyboard in pairing mode is found by the Pi; it will not usually walk up
@@ -627,6 +648,11 @@ is empty), how many presses are still waiting, 0, and how many remote-style pads
 (0 means none). The queue holds 32 presses and drops the oldest on overflow; typematic repeats and
 releases are ignored (press only). A USB gamepad is not a remote, so its buttons stay on `JOY`
 only. If `AVB_JOY=off`, `REMOTE` answers `0 0 0 0`.
+
+Starting with V1.0.1 sequence 5, the NVIDIA SHIELD Remote Power button sends 116
+to BASIC. After upgrading, reboot once more if your remote was already
+connected during installation. This lets Linux apply the new input rules
+before the remote connects. A remote can also control a TV independently.
 
 On a SHIELD remote the useful codes are: 103 UP, 108 DOWN, 105 LEFT, 106 RIGHT, 353 SELECT
 (Enter 28 and OK 352 are also named SELECT), 158 BACK, 172 HOME, 139 MENU, 164 PLAY, 168 REWIND,
@@ -1379,7 +1405,7 @@ power. No change to MIRROR or the CoCo disks is needed.
 
 * Both words are **required** (`POWEROFF` or `REBOOT` alone, missing whitespace, or extra text/compound commands on the same line are rejected). There is no short 2-letter alias.
 * In `MIRROR` mode, AV_Banger sends the normal ACK back to the CoCo first so BASIC returns cleanly to `OK`, waits ~200 ms for the ACK to clear the UART, stops audio, and invokes the narrowly restricted root helper `/usr/local/sbin/avb-power {poweroff|reboot}` (which flushes pending writes with `sync` and calls `systemctl poweroff` or `systemctl reboot`).
-* On the generic Pi image, `/etc/sudoers.d/avb-power` grants the unprivileged `avb` service account permission for **only** those two exact commands — no shell and no general administrator access.
+* On V1.0.1 the console listener checks the local service identity and accepts only fixed power actions. The daemon runs without sudo.
 * Without `AVB_ALLOW_POWER=1` (e.g. dev machines or tests), both commands are safely rejected (fast PRINT returns status 3).
 * Wait for the Pi's activity LED to stop flashing before removing power after `POWEROFF NOW`. After `REBOOT NOW`, re-run `RUN"MIRROR"` once the Pi's green ready screen returns.
 

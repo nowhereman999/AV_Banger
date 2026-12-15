@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as t:
   files=sorted((w/'grab').glob('*.PNG'));assert files
   return Image.open(files[-1]).convert('RGB')
  log=(w/'log').open('w')
- env=dict(os.environ,SDL_VIDEODRIVER='dummy',SDL_RENDER_DRIVER='software',AVB_TEST_DRM_ROOT=str(w/'drm'))
+ env=dict(os.environ,AVB_TEST_SETUP_PATH=str(w/'setup'),SDL_VIDEODRIVER='dummy',SDL_RENDER_DRIVER='software',AVB_TEST_DRM_ROOT=str(w/'drm'))
  p=subprocess.Popen([root/'build/avbvideo','--shm',name,'--bank',w,'--grab',w/'grab'],env=env,stderr=log)
  try:
   l.avbv_serial_ready(2)
@@ -61,6 +61,14 @@ with tempfile.TemporaryDirectory() as t:
   status.write_text('disconnected\n');pause(1)
   status.write_text('connected\n');wait(lambda:l.avbv_display_epoch()==epoch+3)
   assert grab().tobytes()==mirror
+  (w/'setup').mkdir()
+  wait(lambda:'yielding display for setup' in (w/'log').read_text())
+  pause(.6)
+  assert l.avbv_alive(now()) and l.avbv_display_epoch()==epoch+3
+  (w/'setup').rmdir()
+  wait(lambda:l.avbv_display_epoch()==epoch+4)
+  assert grab().tobytes()==mirror
+  print('PASS setup released HDMI and restored the same mirror')
   print('PASS disconnect/reconnect, identity change, no repeated resets, live commands while absent, graphics/mirror retained')
  finally:
   p.terminate();p.wait(timeout=5);log.close();C.CDLL(None).shm_unlink(name)

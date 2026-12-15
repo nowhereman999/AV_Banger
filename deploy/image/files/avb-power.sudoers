@@ -1,2 +1,0 @@
-# Narrowly allow only the AV_Banger service account to run clean shutdown/reboot.
-avb ALL=(root) NOPASSWD: /usr/local/sbin/avb-power poweroff, /usr/local/sbin/avb-power reboot

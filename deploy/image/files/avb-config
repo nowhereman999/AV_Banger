@@ -1,0 +1,5 @@
+#!/bin/bash
+# GPL-2.0-or-later. Local login and SSH share the same privileged maintenance UI.
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo 'Run sudo avb-config'; exit 1; }
+exec /usr/local/libexec/avb-setup --maintenance

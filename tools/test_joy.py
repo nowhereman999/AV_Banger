@@ -152,6 +152,13 @@ def main():
         r.w(b'REMOTE\r'); rep = r.read(1.0)
         check('BASIC REMOTE: FF + frame 2F BACK, 0 waiting, 1 connected',
               rep == b'\xff' + frame(0x2F, *struct.pack('>hhhh', 158, 0, 0, 1)), rep.hex())
+        # KEY_POWER goes through the simulated event FIFO only.
+        os.write(p_rem, ev(EV_KEY, 116, 1) + ev(EV_KEY, 116, 2)
+                 + ev(EV_KEY, 116, 0) + ev(EV_SYN, 0, 0))
+        time.sleep(0.15)
+        r.w(b'REMOTE\r'); rep = r.read(1.0)
+        check('BASIC REMOTE: single POWER 116, 0 waiting, 1 connected',
+              rep == b'\xff' + frame(0x2F, *struct.pack('>hhhh', 116, 0, 0, 1)), rep.hex())
         r.w(b'RM\r'); rep = r.read(1.0)
         check('BASIC RM (empty): FF + frame 2F 0 0 0 1',
               rep == b'\xff' + frame(0x2F, *struct.pack('>hhhh', 0, 0, 0, 1)), rep.hex())

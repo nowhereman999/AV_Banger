@@ -1,4 +1,5 @@
 /* Named GET/PUT pictures and sprite-from-picture. SPDX-License-Identifier: GPL-2.0-or-later */
+#include "media_limits.h"
 #include "scene.h"
 #include <png.h>
 #include <stdio.h>
@@ -60,6 +61,7 @@ static SDL_Surface *rgba_from_indexed(const uint32_t *pal, const uint8_t *ix, co
 static int load_png_indexed(const char *path, const uint32_t *pal, uint8_t **ix, uint8_t **cv, int *w, int *h, SDL_Surface **rgba)
 {
     png_image im = { .version = PNG_IMAGE_VERSION };
+    if (!avb_regular_media(path,96u*1024*1024)) return 0;
     if (!png_image_begin_read_from_file(&im, path)) return 0;
     if (im.width < 1 || im.height < 1 || im.width > 4096 || im.height > 4096) { png_image_free(&im); return 0; }
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, (int)im.width, (int)im.height, 32, SDL_PIXELFORMAT_RGBA32);

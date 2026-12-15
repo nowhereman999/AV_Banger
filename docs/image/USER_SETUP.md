@@ -4,15 +4,15 @@ AV_Banger turns a Raspberry Pi into an HDMI graphics and audio companion for a
 CoCo. The image already contains AV_Banger and its dependencies: you do not need
 to compile it or install Raspberry Pi OS separately.
 
-**V1.0** targets Raspberry Pi 3, 4 and 5. Earlier builds were exercised on Pi 3 and 4.
+**V1.0.1** targets Raspberry Pi 3, 4 and 5. Sequence 7 was tested on Pi 4. Earlier builds were also tested on Pi 3.
 Pi 5 and some CoCo memory combinations still need physical verification.
 
-**Use a trusted network only.** Guest sharing permits anyone on that network
+**File sharing starts disabled.** Use only a trusted network. Guest sharing permits anyone with access
 to change files, including pending software updates. Keep the Pi offline
 on shared or public networks. Verify downloads against a trusted checksum.
 
 **Adding your own movies, music, and songs (two easy ways):**
-1. **Over your network (Samba):** Look at the green AV_Banger ready screen for the exact
+1. **Over your network (Samba):** [Enable sharing](#network-media-share-and-pi-maintenance-console) first. Look at the green AV_Banger ready screen for the exact
    `SMB://<HOST>.LOCAL` and `SMB://<IP>/AVBANGER` addresses and copy files into `movies/`,
    `music/`, `songs/`, `chip/`, or `sfx/`.
 2. **Directly on Mac or PC (no network needed):** Send `PRINT #-2,"POWEROFF NOW"` from
@@ -24,17 +24,12 @@ on shared or public networks. Verify downloads against a trusted checksum.
 advanced users can optionally protect the 3 GiB Linux OS partition against power cuts via
 SSH (`sudo avb-ro-root enable` / `disable` / `status`) while keeping `AVBANGER` writable.
 
-**Upgrading AV_Banger without re-flashing:** When a new AV_Banger update is released
-(`avbanger-update.tar.gz`), simply drop it into the root of your **`AVBANGER`**
-drive (over Samba or directly on Mac/PC) and reboot (`PRINT #-2,"REBOOT NOW"`). On boot,
-AV_Banger automatically verifies SHA256 checksums, backs up the previous version, installs
-the update (including refreshed CoCo mirror `.DSK` files in `AVBANGER/disks/`), and writes
-the result to `AVBANGER/UPDATE_RESULT.txt`. Your Wi-Fi, passwords, and media stay untouched.
-(Advanced users can also run `sudo avb-update --rollback` or `sudo avb-update --url <https://...> --sha256 <hex>` via SSH.)
+**Signed updates from V1.0.1 onward.** Start with a verified fresh image
+if you have V1.0 or earlier. Back up your custom disks and media first.
+On a signed installation with writable root, copy a newer official
+`avbanger-update.avb` to the root of AVBANGER. Wait for the copy to finish,
+then reboot. Check the READY version. See [signed updates](../SIGNED_UPDATES.md).
 
-For the cumulative V1.0 archive, use a working RC3 or later card with
-writable Linux root. Expect 42 files updated in UPDATE_RESULT.txt. RC12, RC11, RC10 and all RC9 variants can upgrade directly. The withdrawn original RC6 needs its boot
-permissions repaired first. Back up custom disks with official names.
 For the CoCo 3 serial fix, copy the new disks/AVBMIR3.DSK from the
 release folder or AVBANGER share to your CoCoSDC or FlashAir. A separate
 CoCo disk stays unchanged when the Pi updates. Power-cycle the CoCo 3
@@ -91,6 +86,8 @@ See [serial wiring and electrical levels](../SERIAL.md) for cable details.
 
 ## 1. Configure and write with Raspberry Pi Imager
 
+Download the [manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger.rpi-imager-manifest) and follow the [verification instructions](../SIGNED_UPDATES.md).
+
 Use Raspberry Pi Imager 2.x (tested against the 2.0.12 format) and the supplied
 `AV_Banger.rpi-imager-manifest`, not **Use custom** on the raw image. The manifest
 identifies the image and enables Imager's customization pages.
@@ -130,11 +127,8 @@ local login and `sudo` administration.
 Click **NEXT** to keep these settings; do not choose **Skip customisation**.
 Neither authentication option requires Raspberry Pi Connect.
 
-The local test manifest contains the full path to the supplied `.img`; keep the
-image at that location. Public release manifests can point directly to the
-image download, avoiding any user-side scripts on Mac, Windows or Linux.
-Developers generate these with `tools/image/make_manifest.py IMAGE OUTPUT
---release-date YYYY-MM-DD [--url HTTPS_IMAGE_URL]`. Do not publish a local Mac path.
+The public manifest downloads the compressed image directly from GitHub.
+You do not need to run any scripts to load it into Imager.
 
 If you instead write the `.img` through **Use custom**, skip customization, or
 leave the account incomplete, AV_Banger falls back to the local text setup below.
@@ -235,8 +229,8 @@ configuration menu over an unhealthy filesystem. Photograph such errors.
 ## 5. Use the AV_Banger setup menu
 
 The fallback path shows this menu after account setup. Successful Imager
-configuration skips it. The same menu remains available for later maintenance
-with `sudo /usr/local/libexec/avb-setup` on the Pi console:
+configuration skips it. For later maintenance use **Ctrl+Alt+F3** or `sudo avb-config`.
+The first-boot fallback choices are listed below.
 
 | Choice | Displayed option | Action |
 |---|---|---|
@@ -365,6 +359,7 @@ RUN"MIRROR"
 ```
 
 Every mirror disk also includes:
+- `RUN"PAIR"` — after starting the mirror, press **P** to scan. Hold Home and Back on the SHIELD remote until the light flashes. Check the device name and press **Y** on the CoCo to accept it or **N** to skip it. Test the buttons and press **Q** to quit. If already connected, the tester opens automatically.
 - `RUN"AVBMENU"` — browse and play movies, music, and songs from your `AVBANGER` drive (with live pause/skip/stop controls for movies).
 - `RUN"HUD"` — demo that overlays a live CoCo HUD (`TEXT`, `NUM`, `BAR`) on top of the first movie on your `AVBANGER` drive.
 - `PRINT #-2,"POWEROFF NOW"` / `PRINT #-2,"REBOOT NOW"` — cleanly shut down or reboot the Pi from CoCo BASIC before removing power or moving the exFAT `AVBANGER` microSD card to a Mac/PC.
@@ -462,19 +457,38 @@ the mirror. It does not by itself prove the daemon is ready: `avb-status` and
 
 ## Network media share and Pi maintenance console
 
-On the second Pi 3, Finder guest access and the physical Ctrl+Alt+F2 shortcut,
-login and `sudo avb-display mirror` return were hardware-confirmed. Fresh boot
-of the newly packaged sharing/console image remains a separate test.
+V1.0.1 starts with sharing off. No extra Imager or first-boot question is required.
+Direct card access and CoCo commands work without networking.
 
-The sharing/console candidate adds the `[AVBanger]` SMB share at `/sbdata`.
-From Finder press Command-K, enter `smb://YOUR-PI-HOSTNAME.local/AVBanger`
-(or use the Pi's IP address), and connect as Guest. Use the unique hostname
-configured in Imager; multiple Pis can each offer a share named AVBanger.
-This password-free writable share is for trusted home networks: anyone on that
-network can read, add, change or delete its media. It does not expose the Pi's
-home directories. Samba runs at low CPU/I/O priority and does not gate audio boot.
-Windows clients which prohibit guest SMB may reject it; do not weaken Windows
-security settings to work around this. Use SFTP with the Pi account instead.
+1. From READY or the mirror press **Ctrl+Alt+F3** on the Pi USB keyboard (add Fn
+   if needed). Wait for **AV_Banger setup** and enter the Pi administrator
+   username and password, pressing Enter after each. Neither setup prompt
+   has a time limit. The password stays hidden as you type. Enter your Pi password
+   again if sudo asks. From an SSH terminal use **`sudo avb-config`** instead.
+2. Select **5 Network file sharing**. Finish any file transfers before changing modes.
+3. Choose **1 Password protected** and type a separate sharing password twice.
+   Use the Pi owner username created in Imager or during first boot. Changing the
+   share password leaves Pi login and SSH credentials alone.
+4. Use the addresses in the confirmation box. In Finder press **Command-K**,
+   enter `smb://YOUR-PI.local/AVBanger` and select **Registered User**.
+   On Windows open `\\YOUR-PI.local\AVBanger` in Explorer. Use the local IPv4
+   address in place of the hostname if necessary. Disconnect any cached guest
+   session before signing in.
+5. Select **5 Return to setup**, then **7 Return to AV_Banger**. Local setup
+   releases HDMI back to the running renderer. SSH setup leaves HDMI alone.
+   The selected sharing mode persists after reboot.
+
+Sharing menu option **4** changes the sharing password. Option **3** stops
+sharing and removes its advertisement. Option **2 Guest access** requires
+confirmation and lets anyone who can reach the share read, change and delete
+media, saved games and pending updates. Use password protection if a client
+rejects guest access. Do not lower client security settings.
+
+The authenticated share requires SMB signing and supports SMB3 encryption.
+Access is limited to private, link-local and loopback addresses. This still
+includes other devices on your home network. Keep TCP 445 off the Internet.
+Each Pi needs a unique hostname. The share is limited to the AVBANGER media
+volume. Neither sharing mode bypasses software signature checks.
 
 To reach Linux while mirroring, press **Ctrl+Alt+F2 on the Pi USB keyboard**.
 The console shortcut service explicitly stops the renderer, releases HDMI and
@@ -486,9 +500,6 @@ From SSH the equivalent is `sudo avb-display console`.
 To restore HDMI after maintenance, run `sudo avb-display mirror`. The CoCo
 mirror state is retained by the daemon. Normal reboot starts HDMI as usual.
 Use `sudo shutdown -h now` for safe shutdown. Do not unplug power while copying.
-To turn off sharing: `sudo systemctl disable --now smbd` and remove the
-`/etc/avahi/services/avb-smb.service` advertisement, then reload avahi-daemon.
-
 ### Pi4 / CoCo2 receive timing candidate
 
 The included CoCo2 disks correct a first-byte receive sampling error observed
@@ -568,6 +579,17 @@ changes. Restart AV_Banger to restore automatic choices after manual routing.
 
 Starting with RC9, the lower right of the HDMI
 welcome screen shows the product version and release in dark green.
-The V1.0 label identifies the product release. The serial protocol has its own version number.
+The V1.0.1 label identifies the product release. The serial protocol has its own version number.
 DEV indicates a development build or unavailable release data. Include
 this corner in support photos before running MIRROR.
+
+## Bluetooth remote Power button
+
+Starting with sequence 5, BASIC can read Power as 116 through `REMOTE` on the NVIDIA
+SHIELD Remote. The rule covers Bluetooth key devices with “remote” in
+their name that Linux does not classify as full keyboards. Keyboard,
+HDMI-CEC and physical Pi power controls keep their existing behavior.
+
+**If a remote was connected during the update, reboot the Pi once more
+before pressing Power.** Linux can keep watching an already connected
+device until it reconnects. A fresh image includes the rules at first boot.

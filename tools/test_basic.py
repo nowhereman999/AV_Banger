@@ -1315,9 +1315,9 @@ def startup_same_line_tests():
     """9600 sample programs: poke and BASIC MODE on the same line, a CoCo title, a second BASIC MODE, AVBRX after that."""
     import glob, re
     d = os.path.join(ROOT, 'coco', 'basic')
-    # AVBHELLO uses 600. These graphics and menu examples use an already
+    # AVBHELLO uses 600. These MIRROR utilities use an already
     # active serial link, so a 9600 POKE would break their calling convention.
-    skip = {'AVBHELLO.BAS', 'AVBMENU.BAS', 'HUD.BAS', 'AVBTYPE.BAS', 'PRISM.BAS'}
+    skip = {'AVBHELLO.BAS', 'AVBMENU.BAS', 'HUD.BAS', 'AVBTYPE.BAS', 'PRISM.BAS', 'PAIR.BAS'}
     # Programs that needed the split fixed (and AVBMODEM, already correct)
     expect = sorted(p for p in os.listdir(d) if p.endswith('.BAS') and p not in skip)
     for name in expect:

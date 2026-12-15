@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""GPL-2.0-or-later. Build a verified drop-in avbanger-update.tar.gz package.
+"""GPL-2.0-or-later. Build a verified drop-in avbanger-update.avb package.
 
 Example:
   python3 tools/image/make_update.py \
-      --version 20261210-rc3 \
+      --version final --sequence 1 --signing-key ~/.avbanger-signing/release.pem \
       --avbangerd /path/to/arm64/avbangerd \
       --avbvideo /path/to/arm64/avbvideo \
       --disks /path/to/disks \
-      --out /path/to/avbanger-update.tar.gz
+      --out /path/to/avbanger-update.avb
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import io
 import json
 import subprocess
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 import sys
@@ -40,12 +41,12 @@ LIBEXEC_HELPERS = (
     'avb-edid-recovery',
     'avb-sbdata-seed',
     'avb-boot-banner',
-    'avb-console-keys',
+    'avb-console-keys', 'avb-sharing', 'avb-setup',
 )
 
 SBIN_HELPERS = (
     'avb-power',
-    'avb-display',
+    'avb-display', 'avb-config',
     'avb-ro-root',
     'avb-update',
 )
@@ -56,6 +57,8 @@ BIN_HELPERS = (
 
 PUBLIC_DOCS = (
     ('docs/RELEASE_NOTES.md', '/usr/share/avbanger/RELEASE_NOTES.md'),
+    ('docs/SECURITY_MAINTENANCE.md', '/usr/share/avbanger/SECURITY_MAINTENANCE.md'),
+    ('docs/SIGNED_UPDATES.md', '/usr/share/avbanger/SIGNED_UPDATES.md'),
     ('docs/BOOT_LOGS.md', '/usr/share/avbanger/BOOT_LOGS.md'),
     ('docs/BASIC.md', '/usr/share/avbanger/BASIC.md'),
     ('docs/SERIAL.md', '/usr/share/avbanger/SERIAL.md'),
@@ -99,10 +102,37 @@ def cumulative_daemon(data: bytes) -> bytes:
     return data
 
 
+def sign_payload(payload: Path, out: Path, key: Path, sequence: int,
+                 public: Path = ROOT/'deploy/image/files/update-signing.pub') -> None:
+    if not 0 < sequence < 2**64 or out.suffix != '.avb':
+        raise ValueError('Use a positive release sequence and .avb output')
+    header = b'AVB-SIGNED-1\n' + sequence.to_bytes(8, 'big')
+    data = payload.read_bytes()
+    if len(data) + len(header) + 64 > 256 * 1024 * 1024:
+        raise ValueError('Package too large')
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        message = Path(tmp)/'message'
+        signature = Path(tmp)/'signature'
+        message.write_bytes(header + hashlib.sha256(data).digest())
+        subprocess.run(['openssl','pkeyutl','-sign','-rawin','-inkey',str(key),
+                        '-in',str(message),'-out',str(signature)], check=True)
+        subprocess.run(['openssl','pkeyutl','-verify','-rawin','-pubin','-inkey',str(public),
+                        '-in',str(message),'-sigfile',str(signature)], check=True)
+        sig = signature.read_bytes()
+        if len(sig) != 64:
+            raise ValueError('Expected an Ed25519 signature')
+        result = Path(tmp)/'signed'
+        result.write_bytes(header + sig + data)
+        result.replace(out)
+
+
 def build_update(
     *,
     out: Path,
     version: str,
+    signing_key: Path | None = None,
+    sequence: int = 0,
+    public: Path = ROOT/'deploy/image/files/update-signing.pub',
     arch: str = 'aarch64',
     revision: str | None = None,
     avbangerd: Path | None = None,
@@ -232,11 +262,15 @@ def build_update(
     }
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(out, 'w:gz') as tf:
-        add_bytes(tf, 'manifest.json', (json.dumps(manifest, indent=2) + '\n').encode(), 0o644)
-        for src_arc, _dest, mode, data in entries:
-            add_bytes(tf, src_arc, data, mode)
-
+    if signing_key is None:
+        raise ValueError('A signing key is required')
+    with tempfile.TemporaryDirectory() as td:
+        payload = Path(td)/'inner.gz'
+        with tarfile.open(payload, 'w:gz') as tf:
+            add_bytes(tf, 'manifest.json', (json.dumps(manifest, indent=2) + '\n').encode(), 0o644)
+            for src_arc, _dest, mode, data in entries:
+                add_bytes(tf, src_arc, data, mode)
+        sign_payload(payload, out, signing_key, sequence, public)
     pkg_sha = sha256_bytes(out.read_bytes())
     sha_file = out.with_suffix(out.suffix + '.sha256')
     sha_file.write_text(f'{pkg_sha}  {out.name}\n')
@@ -255,13 +289,17 @@ def main() -> int:
     ap.add_argument('--cumulative', action='store_true', help='Complete appliance update for RC3 and later')
     ap.add_argument('--no-helpers', action='store_true', help='Do not include avb-* helper scripts')
     ap.add_argument('--no-docs', action='store_true', help='Do not include public docs')
-    ap.add_argument('--out', type=Path, required=True, help='Output .tar.gz path')
+    ap.add_argument('--out', type=Path, required=True, help='Signed .avb path')
+    ap.add_argument('--signing-key', type=Path, required=True)
+    ap.add_argument('--sequence', type=int, required=True)
     args = ap.parse_args()
 
-    if args.version.startswith(('20261211-rc10', '20261212-rc11', '20261212-rc12', '20261214-v1.0')) and not args.cumulative:
+    if args.sequence != int((ROOT/'deploy/image/files/update-sequence').read_text()):
+        ap.error('Sequence must match the image release counter')
+    if release_label(args.version) == 'V'+(ROOT/'VERSION').read_text().strip() and not args.cumulative:
         ap.error('Release archives require --cumulative')
     out = build_update(
-        out=args.out,
+        out=args.out, signing_key=args.signing_key, sequence=args.sequence,
         version=args.version,
         arch=args.arch,
         avbangerd=args.avbangerd,

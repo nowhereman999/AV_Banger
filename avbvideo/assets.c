@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "media_limits.h"
 #include "scene.h"
 #include <png.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@ void scene_palette(uint32_t *p)
 static SDL_Surface *read_png(const char *path,uint8_t **indices,uint8_t **palette)
 {
     png_image im={.version=PNG_IMAGE_VERSION};
+    if (!avb_regular_media(path,96u*1024*1024)) return NULL;
     if (!png_image_begin_read_from_file(&im,path)) return NULL;
     SDL_Surface *s=NULL;
     if (im.width<=4096 && im.height<=4096) {

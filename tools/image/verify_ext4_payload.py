@@ -2,6 +2,7 @@
 """Read back modes, ownership and content of an updater payload in an ext4 image.
 Never writes the image. debugfs exit status alone is not evidence of success.
 """
+import runpy, tempfile
 import argparse, hashlib, json, re, shutil, subprocess, tarfile
 from pathlib import Path
 
@@ -30,10 +31,20 @@ def verify_file(image, path, mode, digest=None, debugfs=None):
             'content_verified': bool(digest)}
 
 def verify(image, package, debugfs=None):
-    with tarfile.open(package) as archive:
-        manifest = json.load(archive.extractfile('manifest.json'))
+    runtime = Path(__file__).resolve().parents[2]/'deploy/image/files'
+    key = runtime/'update-signing.pub'
+    counter = runtime/'update-sequence'
+    updater = runpy.run_path(str(runtime/'avb-update'))
+    with tempfile.TemporaryDirectory() as td:
+        payload, sequence = updater['verify_signed'](package, key, Path(td))
+        if sequence != int(counter.read_text()):
+            raise ValueError('Image and package release counters differ')
+        manifest = updater['safe_extract_and_verify'](payload, Path(td)/'stage', 'aarch64')
     rows = [verify_file(image, e['dest'], int(e['mode'], 8), e['sha256'], debugfs)
             for e in manifest['files'] if not e['dest'].startswith('/sbdata/')]
+    for name, src in [('update-signing.pub', key), ('sequence', counter)]:
+        rows.append(verify_file(image, '/etc/avb-update/'+name, 0o644,
+                                hashlib.sha256(src.read_bytes()).hexdigest(), debugfs))
     paths = {e['path'] for e in rows}
     for path in ('/usr/local/libexec/avb-imager-firstboot',
                  '/usr/local/libexec/avb-setup', '/opt/avbanger/avbvideo'):

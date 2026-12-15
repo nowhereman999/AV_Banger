@@ -157,6 +157,20 @@ static void avb_power_exec(int reboot)
     song_stop(0);
     pthread_mutex_unlock(&cmd_mx);
     plat_log("power: invoking %s", action);
+    if (!helper || !*helper) {
+        /* No privilege elevation. The root console listener checks kernel credentials. */
+        struct sockaddr_un a = { .sun_family = AF_UNIX };
+        memcpy(a.sun_path, "/run/avb-display/request.sock", sizeof "/run/avb-display/request.sock");
+        int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        int ok = fd >= 0 && sendto(fd, reboot ? "R" : "P", 1, MSG_DONTWAIT,
+                                  (struct sockaddr *)&a, sizeof a) == 1;
+        if (fd >= 0) close(fd);
+        if (!ok) {
+            plat_log("power: broker unavailable");
+            atomic_store(&power_req, 0);
+        }
+        return;
+    }
     pid_t pid = fork();
     if (pid < 0) {
         plat_log("power: fork failed: %s", strerror(errno));
@@ -164,13 +178,8 @@ static void avb_power_exec(int reboot)
         return;
     }
     if (pid == 0) {
-        if (helper && *helper) {
-            char *const argv[] = { (char *)helper, (char *)action, NULL };
-            execv(helper, argv);
-        } else {
-            char *const argv[] = { "/usr/bin/sudo", "-n", "/usr/local/sbin/avb-power", (char *)action, NULL };
-            execv("/usr/bin/sudo", argv);
-        }
+        char *const argv[] = { (char *)helper, (char *)action, NULL };
+        execv(helper, argv);
         _exit(127);
     }
     int st = 0;
@@ -1053,7 +1062,7 @@ static void *sock_thread(void *a)
     snprintf(u.sun_path, sizeof u.sun_path, "%s", sock_path);
     unlink(sock_path);
     if (bind(s, (struct sockaddr *)&u, sizeof u) || listen(s, 4)) { plat_log("socket %s: %s", sock_path, strerror(errno)); return NULL; }
-    chmod(sock_path, 0666);
+    chmod(sock_path, 0600);
     plat_log("control socket %s", sock_path);
     while (running) {
         int c = accept(s, NULL, NULL);

@@ -1,0 +1,27 @@
+[Unit]
+Description=AV_Banger authenticated maintenance console
+After=systemd-user-sessions.service avbvideo.service
+ConditionPathExists=/var/lib/avbanger/setup-ready
+Conflicts=getty@tty3.service
+
+[Service]
+Type=simple
+RuntimeDirectory=avb-local-setup
+Environment=TERM=linux
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty3
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+# Give the renderer time to release KMS before switching to the login console.
+ExecStartPre=/bin/sleep 0.5
+ExecStartPre=/usr/bin/chvt 3
+# Ctrl+Alt+F3 prepares a private copy before starting this unit.
+BindReadOnlyPaths=/run/avb-display/login.defs:/etc/login.defs
+ExecStart=/sbin/agetty -o '-- \\u' --noreset --noclear --issue-file /etc/avb-local-setup.issue - linux
+# Also recover when F3 was invoked from the F2 console. Starting an
+# already active renderer is a no-op, preserving the current mirror.
+ExecStopPost=-/usr/bin/chvt 1
+ExecStopPost=/usr/bin/systemctl --no-block start avbvideo.service

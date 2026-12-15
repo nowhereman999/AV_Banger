@@ -35,6 +35,81 @@ def run_updater(args: list[str], root: Path, sbdata: Path, mounts: Path | None =
 
 
 class UpdaterTests(unittest.TestCase):
+    def trust(self, root):
+        trust = root/'etc/avb-update'
+        trust.mkdir(parents=True, exist_ok=True)
+        self.key = root.parent/'test.pem'
+        self.pub = trust/'update-signing.pub'
+        subprocess.run(['openssl','genpkey','-algorithm','ED25519','-out',str(self.key)], check=True)
+        subprocess.run(['openssl','pkey','-in',str(self.key),'-pubout','-out',str(self.pub)], check=True)
+        (trust/'sequence').write_text('1')
+
+    def test_authentication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            root, data = p/'root', p/'data'
+            data.mkdir()
+            self.trust(root)
+            pkg = data/'avbanger-update.avb'
+            inner = p/'inner'
+            inner.write_bytes(b'never open as tar')
+            make_update.sign_payload(inner, pkg, self.key, 2, self.pub)
+            raw = pkg.read_bytes()
+            for changed in (inner.read_bytes(), raw[:36], raw[:-1], raw+b'x',
+                            raw[:20]+bytes([raw[20]^1])+raw[21:],
+                            raw[:22]+bytes([raw[22]^1])+raw[23:]):
+                pkg.write_bytes(changed)
+                r = run_updater([str(pkg)], root, data)
+                self.assertEqual(r.returncode, 1)
+                self.assertRegex(r.stderr, 'Signed AV_Banger|Invalid update signature')
+            pkg.write_bytes(raw)
+            self.trust(root)
+            self.assertIn('Invalid update signature', run_updater(['--boot'],root,data).stderr)
+            self.pub.unlink()
+            pkg.write_bytes(raw)
+            self.assertIn('Missing trusted', run_updater(['--boot'],root,data).stderr)
+            self.assertFalse((root/'var/backups').exists())
+            self.assertEqual((self.pub.parent/'sequence').read_text(),'1')
+
+    def test_url_requires_signature_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'root'
+            self.trust(root)
+            raw = b'unsigned'
+            update = runpy.run_path(str(AVB_UPDATE))
+            with patch('urllib.request.urlopen', return_value=io.BytesIO(raw)):
+                rc = update['main'](['--root',str(root),'--url','https://example.invalid/update',
+                                     '--sha256',make_update.sha256_bytes(raw)])
+            self.assertEqual(rc,1)
+            self.assertIn('Signed AV_Banger update required',(root/'sbdata/UPDATE_RESULT.txt').read_text())
+
+    def test_verified_snapshot_and_downgrade(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            root = p/'root'
+            self.trust(root)
+            original = p/'original'
+            original.write_bytes(b'approved')
+            pkg = p/'update.avb'
+            update = runpy.run_path(str(AVB_UPDATE))
+            make_update.sign_payload(original,pkg,self.key,3,self.pub)
+            snapshot, sequence = update['authenticate'](pkg,root,p)
+            pkg.write_bytes(b'changed')
+            self.assertEqual(sequence,3)
+            self.assertEqual(snapshot.read_bytes(),b'approved')
+            (self.pub.parent/'sequence').write_text('4')
+            make_update.sign_payload(original,pkg,self.key,3,self.pub)
+            self.assertIn('Old or repeated',run_updater([str(pkg)],root,root/'sbdata').stderr)
+
+    def test_legacy_package_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root/'sbdata'
+            data.mkdir()
+            (data/'avbanger-update.tar.gz').write_bytes(b'legacy')
+            self.assertEqual(run_updater(['--boot'],root,data).returncode,0)
+            self.assertFalse((data/'UPDATE_RESULT.txt').exists())
+
     def make_fake_inputs(self, td: Path) -> tuple[Path, Path, Path]:
         avbangerd = td / 'new-avbangerd'
         avbvideo = td / 'new-avbvideo'
@@ -80,7 +155,7 @@ class UpdaterTests(unittest.TestCase):
             root = Path(td)
             data = root / 'sbdata'
             data.mkdir()
-            archive = data / 'avbanger-update.tar.gz'
+            archive = data / 'avbanger-update.avb'
             archive.write_bytes(b'still being processed by previous updater')
             seed = root / 'usr/local/libexec/avb-meteor-seed'
             seed.parent.mkdir(parents=True)
@@ -121,19 +196,20 @@ class UpdaterTests(unittest.TestCase):
     def test_build_apply_and_rollback(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
-            root, sbdata = p / 'root', p / 'sbdata'
+            root, sbdata = p / 'root', p / 'root/sbdata'
             (root / 'opt/avbanger').mkdir(parents=True)
             (root / 'opt/avbanger/avbangerd').write_bytes(b'OLD-AVBANGERD-V1')
             (root / 'opt/avbanger/avbvideo').write_bytes(b'OLD-AVBVIDEO-V1')
             sbdata.mkdir()
 
             avbangerd, avbvideo, disks = self.make_fake_inputs(p)
-            pkg = sbdata / 'avbanger-update.tar.gz'
+            pkg = sbdata / 'avbanger-update.avb'
+            self.trust(root)
             make_update.build_update(
-                out=pkg, version='20261210-test',
+                signing_key=self.key, public=self.pub, sequence=2, out=pkg, version='20261210-test',
                 avbangerd=avbangerd, avbvideo=avbvideo, disks_dir=disks,
             )
-            self.assertTrue((sbdata / 'avbanger-update.tar.gz.sha256').is_file())
+            self.assertTrue((sbdata / 'avbanger-update.avb.sha256').is_file())
 
             r = run_updater(['--boot'], root, sbdata)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -151,11 +227,18 @@ class UpdaterTests(unittest.TestCase):
                 self.assertTrue((root / 'usr/share/avbanger/disks' / name).is_file(), name)
             self.assertFalse((sbdata / 'disks/M2R32.DSK').exists())
             self.assertFalse(pkg.exists())
-            self.assertTrue((sbdata / 'updates/applied/avbanger-update-20261210-test.tar.gz').is_file())
+            self.assertTrue((sbdata / 'updates/applied/avbanger-update-20261210-test.avb').is_file())
             res = (sbdata / 'UPDATE_RESULT.txt').read_text()
-            self.assertIn('SUCCESS', res)
+            self.assertIn('PENDING', res)
+            recover = runpy.run_path(str(AVB_UPDATE.with_name('avb-recover')))
+            recover['confirm'](root,lambda: True,lambda _: self.fail('unexpected restart'))
+            self.assertIn('SUCCESS', (sbdata/'UPDATE_RESULT.txt').read_text())
+            self.assertFalse((root/'var/backups/avb-prev/pending').exists())
             self.assertIn('20261210-test', res)
 
+            archived = sbdata/'updates/applied/avbanger-update-20261210-test.avb'
+            self.assertIn('Old or repeated',run_updater([str(archived)],root,sbdata).stderr)
+            self.assertEqual((self.pub.parent/'sequence').read_text().strip(),'2')
             # Rollback restores v1 binaries cleanly
             r2 = run_updater(['--rollback'], root, sbdata)
             self.assertEqual(r2.returncode, 0, r2.stderr)
@@ -171,7 +254,7 @@ class UpdaterTests(unittest.TestCase):
             (root / 'opt/avbanger/avbangerd').write_bytes(b'OLD-GOOD')
             sbdata.mkdir()
 
-            pkg = sbdata / 'avbanger-update.tar.gz'
+            pkg = sbdata / 'avbanger-update.avb'
             manifest = {
                 'format': 1, 'version': 'bad-sha', 'revision': '0000', 'arch': 'aarch64',
                 'files': [{
@@ -181,15 +264,18 @@ class UpdaterTests(unittest.TestCase):
                     'sha256': '0' * 64,
                 }],
             }
-            with tarfile.open(pkg, 'w:gz') as tf:
+            self.trust(root)
+            with tarfile.open(p/'inner', 'w:gz') as tf:
                 make_update.add_bytes(tf, 'manifest.json', json.dumps(manifest).encode())
                 make_update.add_bytes(tf, 'files/opt/avbanger/avbangerd', b'CORRUPT')
 
+            make_update.sign_payload(p/'inner',pkg,self.key,2,self.pub)
             r = run_updater(['--boot'], root, sbdata)
+            self.assertIn('Checksum mismatch',r.stderr)
             self.assertNotEqual(r.returncode, 0)
             self.assertEqual((root / 'opt/avbanger/avbangerd').read_bytes(), b'OLD-GOOD')
             self.assertIn('FAILED', (sbdata / 'UPDATE_RESULT.txt').read_text())
-            self.assertTrue((sbdata / 'updates/failed/avbanger-update-failed.tar.gz').is_file())
+            self.assertTrue((sbdata / 'updates/failed/avbanger-update-failed.avb').is_file())
 
     def test_disallowed_dest_rejected(self):
         with tempfile.TemporaryDirectory() as td:
@@ -209,11 +295,13 @@ class UpdaterTests(unittest.TestCase):
                     'sha256': make_update.sha256_bytes(data),
                 }],
             }
-            with tarfile.open(pkg, 'w:gz') as tf:
+            self.trust(root)
+            with tarfile.open(p/'inner', 'w:gz') as tf:
                 make_update.add_bytes(tf, 'manifest.json', json.dumps(manifest).encode())
                 make_update.add_bytes(tf, 'files/etc/passwd', data)
 
-            r = run_updater([str(pkg)], root, sbdata)
+            make_update.sign_payload(p/'inner',p/'signed.avb',self.key,2,self.pub)
+            r = run_updater([str(p/'signed.avb')], root, sbdata)
             self.assertNotEqual(r.returncode, 0)
             self.assertIn('Disallowed destination', r.stderr)
             self.assertFalse((root / 'etc/passwd').exists())
@@ -226,7 +314,7 @@ class UpdaterTests(unittest.TestCase):
             sbdata.mkdir()
             mounts = p / 'mounts'
             mounts.write_text('overlayroot / overlay rw,relatime 0 0\n')
-            pkg = sbdata / 'avbanger-update.tar.gz'
+            pkg = sbdata / 'avbanger-update.avb'
             pkg.write_bytes(b'dummy')
             r = run_updater(['--boot'], root, sbdata, mounts=mounts)
             self.assertEqual(r.returncode, 2)

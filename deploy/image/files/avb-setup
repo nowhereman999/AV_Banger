@@ -1,7 +1,7 @@
 #!/bin/bash
 # GPL-2.0-or-later. Local setup; no default credentials or network wait.
 set -euo pipefail
-export TERM=linux
+export TERM="${TERM:-linux}"
 message() { whiptail --title 'AV_Banger setup' --msgbox "$1" 18 76; }
 # Commands which do not own a dialog must never print over one. Keep diagnostics.
 run_setting() {
@@ -43,7 +43,7 @@ ssh_menu() {
  choice=$(whiptail --title 'SSH remote access' --menu "Current status: $state. SSH is optional. Use your Pi login or an installed SSH key; this menu does not change your password or keys." 16 76 3 \
   1 'Enable SSH' 2 'Disable SSH' 0 'Back' 3>&1 1>&2 2>&3) || return 0
  case "$choice" in
-  1) if run_setting ssh-keygen -A && run_setting systemctl enable --now ssh.service && run_setting systemctl is-active --quiet ssh.service; then message 'SSH is enabled. Network addresses are available in option 5.'; fi;;
+  1) if run_setting ssh-keygen -A && run_setting systemctl enable --now ssh.service && run_setting systemctl is-active --quiet ssh.service; then message 'SSH is enabled. Check network status for addresses.'; fi;;
   2) if whiptail --title 'Disable SSH' --yesno 'Disable remote access? Any SSH connection may be disconnected.' 10 72; then
       if run_setting systemctl disable --now ssh.socket ssh.service; then message 'SSH is disabled.'; fi
      fi;;
@@ -76,15 +76,88 @@ PY
  clear
  printf '\nSETUP COMPLETE. Starting AV_Banger.\n'
 }
+sharing_menu() {
+ local state choice owner host action user result first second
+ local helper=/usr/local/libexec/avb-sharing
+ owner=$(getent passwd 1000 | cut -d: -f1) || return 1
+ while true; do
+  state=$("$helper" status) || state=unknown
+  choice=$(whiptail --title 'Network file sharing' --menu "Current status: $state. Changes disconnect existing file transfers. Use only on trusted networks." 18 76 5 \
+    1 'Password protected (recommended)' 2 'Guest access' 3 'Disable sharing' \
+    4 'Change sharing password' 5 'Return to setup' 3>&1 1>&2 2>&3) || return 0
+  case "$choice" in
+   1) action=protected;;
+   2) whiptail --defaultno --title 'Allow guest access?' --yesno 'Anyone who can reach this share can read, change and delete files without a password. Enable guest access on this trusted network?' 12 72 || continue
+      action=guest;;
+   3) action=disabled;;
+   4) if [[ $state != protected ]]; then message 'Choose Password protected first.'; continue; fi
+      action=password;;
+   *) return 0;;
+  esac
+  if [[ $action == protected || $action == password ]]; then
+   first=$(whiptail --title 'Sharing password' --passwordbox "Choose a separate sharing password for $owner. Your Pi login stays unchanged." 12 72 3>&1 1>&2 2>&3) || continue
+   if [[ -z $first ]]; then message 'A password is required.'; continue; fi
+   second=$(whiptail --title 'Sharing password' --passwordbox 'Confirm the sharing password.' 10 72 3>&1 1>&2 2>&3) || { unset first; continue; }
+   if [[ $first != "$second" ]]; then unset first second; message 'Passwords do not match. Nothing changed.'; continue; fi
+   if ! printf '%s\n%s\n' "$first" "$second" | "$helper" "$action" >"$action_log" 2>&1; then
+    unset first second
+    message 'Sharing change failed. Check the current status and try again.'; continue
+   fi
+   unset first second
+  else
+   run_setting "$helper" "$action" || continue
+  fi
+  case "$action" in
+   password) message "Sharing password changed for $owner.";;
+   disabled) message 'File sharing is disabled.';;
+   *) host=$(hostname -s)
+      user=$owner
+      if [[ $action == guest ]]; then user=Guest; fi
+      printf -v result 'File sharing enabled\n\nUser: %s\nMac: smb://%s.local/AVBanger\nWindows: \\\\%s.local\\AVBanger\n\nAddresses: %s' "$user" "$host" "$host" "$(hostname -I)"
+      message "$result";;
+  esac
+ done
+}
+maintenance() {
+ local choice
+ exec 9>/run/avb-config.lock
+ flock -n 9 || { echo 'Setup is already open.'; return 1; }
+ while true; do
+  clear
+  choice=$(whiptail --title 'AV_Banger setup' --menu 'Select a setting. Cancel returns to AV_Banger.' 22 76 8 \
+   1 'Keyboard layout' 2 'Wi-Fi and network' 3 'Network status and device name' \
+   4 'SSH remote access' 5 'Network file sharing' 6 'System information' \
+   7 'Return to AV_Banger' 8 'Shut down safely' 3>&1 1>&2 2>&3) || return 0
+  case "$choice" in
+   1) dpkg-reconfigure -f dialog keyboard-configuration || true
+      run_setting setupcon --save -k --force || true;;
+   2) network_menu;;
+   3) show_status; if whiptail --defaultno --yesno 'Change device name?' 8 55; then hostname_menu || true; fi;;
+   4) ssh_menu;;
+   5) sharing_menu;;
+   6) message "$(tr -d '\000' </proc/device-tree/model)
+$(cat /usr/share/avbanger/RELEASE_VERSION.md)
+$(free -h)
+$(df -h / /sbdata)";;
+   7) return 0;;
+   8) if whiptail --defaultno --yesno 'Shut down the Pi now?' 8 55; then run_setting systemctl poweroff && return 0; fi;;
+  esac
+ done
+}
 main() {
  [[ $EUID -eq 0 ]] || { echo 'Run this setup as root.'; return 1; }
- chvt 1
  # PID 1 status goes directly to the console, bypassing shell redirection.
  # This complements systemd.show_status=0 on the image kernel command line.
- /bin/kill -s RTMIN+21 1
  action_log=$(mktemp /run/avb-setup-action.XXXXXX)
  chmod 600 "$action_log"
  trap 'rm -f "$action_log"' EXIT
+ if [[ ${1:-} == --maintenance ]]; then
+  maintenance
+  return 0
+ fi
+ export TERM=linux
+ chvt 1
+ /bin/kill -s RTMIN+21 1
  if systemctl is-enabled --quiet userconfig.service; then
   message 'Account setup did not complete. AV_Banger will remain stopped. Complete the local account setup before continuing.'; return 1
  fi

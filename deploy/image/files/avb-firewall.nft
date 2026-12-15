@@ -1,0 +1,23 @@
+# GPL-2.0-or-later. Own only the AV_Banger table. Reload in one nft transaction.
+table inet avb_guard
+flush table inet avb_guard
+table inet avb_guard {
+    chain lan {
+        tcp dport { 22, 445 } accept
+        udp dport 5353 accept
+    }
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        udp sport 67 udp dport 68 accept
+        udp sport 547 udp dport 546 accept
+        ct state invalid drop
+        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } jump lan
+        ip6 saddr { fc00::/7, fe80::/10 } jump lan
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+}

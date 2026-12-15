@@ -201,9 +201,26 @@ static int clamp63(int v)
     return v;
 }
 
+/* No console keystrokes during a local setup or maintenance login. */
+static int console_private(void)
+{
+    if (access("/run/avb-local-setup", F_OK) == 0) return 1;
+    int fd = open("/sys/class/tty/tty0/active", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0; /* headless systems without virtual consoles */
+    char tty[16];
+    ssize_t n = read(fd, tty, sizeof tty);
+    close(fd);
+    return n != 5 || memcmp(tty, "tty1\n", 5) != 0;
+}
+
 static void apply(hid_dev_t *d, const struct input_event *e)
 {
     if (e->type == EV_KEY) {
+        /* Console login and configuration input must never reach BASIC KEY. */
+        if (d->kbd && console_private()) {
+            qn = qh = qt = shift = ctrl = alt = caps = 0;
+            return;
+        }
         int on = e->value != 0;
         if (e->code == KEY_LEFTSHIFT || e->code == KEY_RIGHTSHIFT) { shift = on; return; }
         if (e->code == KEY_LEFTCTRL || e->code == KEY_RIGHTCTRL) { ctrl = on; return; }

@@ -1,5 +1,6 @@
 /* Direct movie playback for avbvideo (FFmpeg -> SDL YUV420P + shm 44.1 kHz stereo PCM).
  * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "media_limits.h"
 #include "movie.h"
 #include <ctype.h>
 #include <dirent.h>
@@ -147,17 +148,17 @@ static void push_pcm(movie_player *m, const int16_t *pcm, uint32_t frames)
 static void store_yuv_frame(movie_player *m, AVFrame *f, struct SwsContext **sws, int *sws_w, int *sws_h, int *sws_fmt)
 {
     int w = f->width, h = f->height;
-    if (w <= 0 || h <= 0) return;
+    if (!avb_movie_dimensions(w,h)) return;
     uint8_t *dst_data[4] = { NULL };
-    int dst_linesize[4] = { w, w / 2, w / 2, 0 };
+    int dst_linesize[4] = { w, ((w + 1) / 2), ((w + 1) / 2), 0 };
 
     SDL_LockMutex(m->mx);
-    if (m->fw != w || m->fh != h || !m->ybuf) {
+    if (m->fw != w || m->fh != h || !m->ybuf || !m->ubuf || !m->vbuf) {
         free(m->ybuf); free(m->ubuf); free(m->vbuf);
         m->fw = w; m->fh = h;
         m->ybuf = malloc((size_t)w * (size_t)h);
-        m->ubuf = malloc((size_t)(w / 2) * (size_t)(h / 2));
-        m->vbuf = malloc((size_t)(w / 2) * (size_t)(h / 2));
+        m->ubuf = malloc((size_t)(((w + 1) / 2)) * (size_t)(((h + 1) / 2)));
+        m->vbuf = malloc((size_t)(((w + 1) / 2)) * (size_t)(((h + 1) / 2)));
     }
     if (!m->ybuf || !m->ubuf || !m->vbuf) {
         SDL_UnlockMutex(m->mx);
@@ -170,9 +171,9 @@ static void store_yuv_frame(movie_player *m, AVFrame *f, struct SwsContext **sws
     if (f->format == AV_PIX_FMT_YUV420P) {
         for (int y = 0; y < h; ++y)
             memcpy(m->ybuf + (size_t)y * (size_t)w, f->data[0] + (size_t)y * (size_t)f->linesize[0], (size_t)w);
-        for (int y = 0; y < h / 2; ++y) {
-            memcpy(m->ubuf + (size_t)y * (size_t)(w / 2), f->data[1] + (size_t)y * (size_t)f->linesize[1], (size_t)(w / 2));
-            memcpy(m->vbuf + (size_t)y * (size_t)(w / 2), f->data[2] + (size_t)y * (size_t)f->linesize[2], (size_t)(w / 2));
+        for (int y = 0; y < ((h + 1) / 2); ++y) {
+            memcpy(m->ubuf + (size_t)y * (size_t)(((w + 1) / 2)), f->data[1] + (size_t)y * (size_t)f->linesize[1], (size_t)(((w + 1) / 2)));
+            memcpy(m->vbuf + (size_t)y * (size_t)(((w + 1) / 2)), f->data[2] + (size_t)y * (size_t)f->linesize[2], (size_t)(((w + 1) / 2)));
         }
     } else {
         if (!*sws || *sws_w != w || *sws_h != h || *sws_fmt != f->format) {
@@ -196,8 +197,14 @@ static int64_t pts_ms_of(AVFrame *f, AVStream *st)
 
 static int play_file(movie_player *m, const char *path, unsigned num, unsigned loop, unsigned start_mode, unsigned start_val)
 {
+    if (!avb_regular_media(path,UINT64_MAX)) return -1;
     AVFormatContext *fmt = NULL;
-    if (avformat_open_input(&fmt, path, NULL, NULL) < 0) {
+    AVDictionary *options = NULL;
+    av_dict_set(&options,"protocol_whitelist","file",0);
+    av_dict_set(&options,"format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,ogg",0);
+    int opened = avformat_open_input(&fmt, path, NULL, &options);
+    av_dict_free(&options);
+    if (opened < 0) {
         fprintf(stderr, "avbvideo: movie %u: cannot open %s\n", num, path);
         return -1;
     }
@@ -222,6 +229,8 @@ static int play_file(movie_player *m, const char *path, unsigned num, unsigned l
     const AVCodec *vc = avcodec_find_decoder(fmt->streams[vidx]->codecpar->codec_id);
     if (!vc || !(vctx = avcodec_alloc_context3(vc))) goto cleanup;
     if (avcodec_parameters_to_context(vctx, fmt->streams[vidx]->codecpar) < 0) goto cleanup;
+    if (!avb_movie_dimensions(vctx->width,vctx->height)) goto cleanup;
+    vctx->max_pixels = 4096LL*2176;
     vctx->thread_count = 0;
     if (avcodec_open2(vctx, vc, NULL) < 0) goto cleanup;
 
@@ -579,7 +588,7 @@ int movie_draw(movie_player *m, SDL_Renderer *gpu, int out_w, int out_h)
     return 0;
 #else
     SDL_LockMutex(m->mx);
-    if (!m->state || m->fw <= 0 || m->fh <= 0 || !m->ybuf) {
+    if (!m->state || m->fw <= 0 || m->fh <= 0 || !m->ybuf || !m->ubuf || !m->vbuf) {
         SDL_UnlockMutex(m->mx);
         return 0;
     }
@@ -591,7 +600,7 @@ int movie_draw(movie_player *m, SDL_Renderer *gpu, int out_w, int out_h)
         m->drawn_seq = 0;
     }
     if (m->tex && m->frame_seq != m->drawn_seq) {
-        SDL_UpdateYUVTexture(m->tex, NULL, m->ybuf, w, m->ubuf, w / 2, m->vbuf, w / 2);
+        SDL_UpdateYUVTexture(m->tex, NULL, m->ybuf, w, m->ubuf, ((w + 1) / 2), m->vbuf, ((w + 1) / 2));
         m->drawn_seq = m->frame_seq;
     }
     SDL_Texture *tex = m->tex;

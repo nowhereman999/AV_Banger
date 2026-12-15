@@ -104,7 +104,7 @@ static int load_file(const char *path, const char *name, int prefer, int from_ga
 {
     struct stat st;
     if (lstat(path, &st) || !S_ISREG(st.st_mode)) return -1;
-    if ((unsigned)st.st_size > SFXLIB_MAX_BYTES) { plat_log("sfxlib: %s too big, skipped", path); return -1; }
+    if (st.st_size <= 0 || (uint64_t)st.st_size > SFXLIB_MAX_BYTES) { plat_log("sfxlib: %s too big, skipped", path); return -1; }
     if (from_game) {
         if (neff >= SFXLIB_MAX && find_eff(name) < 0) { plat_log("sfxlib: game bank full, skipped %s", name); return -1; }
     } else if (nshared >= SFXLIB_MAX || find_shared(name) >= 0) return -1;
