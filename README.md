@@ -1,55 +1,41 @@
 # AV_Banger V1.0.1
 
-Use a Raspberry Pi as an HDMI display and sound engine for a Tandy Color Computer. Keep writing BASIC on the CoCo. The Pi handles text mirroring, graphics, sprites, music, movies and sound effects.
+Give your Tandy Color Computer an HDMI display and sound engine with a Raspberry Pi. Write BASIC on the CoCo and let the Pi handle text mirroring, graphics, sprites, movies, music and sound effects.
 
-**Start here** · [Install and configure](docs/image/USER_SETUP.md) · [BASIC commands](docs/BASIC.md) · [Video](docs/VIDEO.md) · [Release notes](docs/RELEASE_NOTES.md)
+**[Setup guide](docs/image/USER_SETUP.md)** · [BASIC commands](docs/BASIC.md) · [Video](docs/VIDEO.md) · [Release notes](docs/RELEASE_NOTES.md)
 
-**Working on the code?** Give your AI agent the [project handoff](AGENTS.md). Start with “Read AGENTS.md, explain the path my change affects, then implement it and run the relevant tests.”
+## Install on a Raspberry Pi
 
-[Image verification and recovery](docs/SIGNED_UPDATES.md) · [Linux maintenance and firewall](docs/SECURITY_MAINTENANCE.md)
+Use a spare microSD card of **16 GB or larger**. Writing the image erases the selected card. The same image targets Pi 3, 4 and 5. V1.0.1 was tested on Pi 4. Earlier builds were tested on Pi 3. Pi 5 still needs hardware testing.
 
-## Install V1.0.1
+1. Download the [Raspberry Pi Imager manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger.rpi-imager-manifest). Follow the [verification guide](docs/SIGNED_UPDATES.md#verify-the-initial-image) with the files from the [V1.0.1 release](https://github.com/nowhereman999/AV_Banger/releases/tag/v1.0.1).
+2. Open the manifest in Raspberry Pi Imager. Choose your Pi, **AV_Banger V1.0.1** and the spare card. Set your username, password and optional Wi-Fi and SSH settings. Imager downloads the image for you.
+3. Write and verify the card. With the Pi powered off, insert the card and connect HDMI and the CoCo serial adapter. Power on and wait for **READY**.
 
-**Coming from V1.0 or an RC?** Back up your media and custom disks and flash a fresh card. Older installers cannot verify signed updates.
+**Already using V1.0 or an RC?** Back up your media and custom disks and follow the fresh installation steps above. Those versions cannot verify signed updates.
 
-1. Open the [release downloads](https://github.com/nowhereman999/AV_Banger/releases/tag/v1.0.1) and follow [verification and migration](docs/SIGNED_UPDATES.md).
-2. Load the [Imager manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger.rpi-imager-manifest) in Raspberry Pi Imager. It downloads the image and enables customisation.
-3. Get the [six CoCo disks](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger-1.0.1-CoCo-disks.zip). Each includes `PAIR.BAS` for Bluetooth remote pairing and testing.
+## Start mirroring
 
-The image already includes sequence 7. The signed updater is for earlier signed installations only.
+Download and unzip the [six CoCo disks](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger-1.0.1-CoCo-disks.zip). Back up customized disks and unload the destination disk before copying the matching image to your CoCo storage.
 
-## First session
-
-1. Use a spare card and the setup guide. Pi 3 and Pi 4 have had hardware testing. Pi 5 still needs verification. File sharing starts off. To enable it, press **Ctrl+Alt+F3** on the Pi keyboard or run `sudo avb-config` over SSH. Select **5 Network file sharing** and choose **Password protected**.
-2. Connect HDMI and the CoCo serial cable. A PL2303 USB serial adapter worked directly on both tested Pi models. A MosChip adapter needed a hub on our Pi 4.
-3. Wait for READY. To test audio before mirroring, type these lines at the CoCo prompt. READY should stay on screen.
-
-```basic
-PRINT #-2,"BASIC MODE"
-PRINT #-2,"MUSIC 201"
-PRINT #-2,"STOP"
-```
-
-4. Copy the matching disk to your CoCo storage while unmounted. Back up customized disks first.
-
-| CoCo | Disk by RAM size | Program |
+| CoCo | Disk by RAM size | Run after mounting |
 |---|---|---|
-| 1 | M1R16.DSK, M1R32.DSK, M1R64.DSK | MIRROR |
-| 2 | M2R16.DSK, M2R64.DSK | MIRROR |
-| 3 | AVBMIR3.DSK | AVBMIR3 |
+| 1 | M1R16.DSK, M1R32.DSK, M1R64.DSK | `RUN"MIRROR"` |
+| 2 | M2R16.DSK, M2R64.DSK | `RUN"MIRROR"` |
+| 3 | AVBMIR3.DSK | `RUN"AVBMIR3"` |
 
-For example, on a 32K CoCo 1 with CoCoSDC, enter
+Try `PRINT "HELLO HDMI"` on the CoCo. To pair or test a Bluetooth remote, enter `RUN"PAIR"`.
 
-```basic
-DRIVE0,"M1R32"
-RUN"MIRROR"
-PRINT "HELLO HDMI"
-```
+## File sharing and future updates
 
-The six release disks are separate from optional showcase disks. For a 32K CoCo 2 see the developer build instructions in [AGENTS.md](AGENTS.md).
+File sharing starts off. To enable it, press **Ctrl+Alt+F3** on the Pi, sign in and choose **5 Network file sharing → Password protected**.
 
-## Release and licences
+The fresh image needs no additional update. For future [signed application updates](docs/SIGNED_UPDATES.md), copy the newer `avbanger-update.avb` to the top level of the AVBanger share, wait for the copy to finish and reboot. Check the version on READY. [Linux maintenance](docs/SECURITY_MAINTENANCE.md) is separate.
 
-The fresh V1.0.1 image and signed upgrade passed Pi 4 hardware tests. The release keeps the 1.4 serial protocol. See [distribution notes and source inventory](docs/DISTRIBUTION.md), [third-party notices](docs/LICENSES.md) and the [GPL](LICENSE). AV_Banger project code is GPL-2.0-or-later. Third-party files retain their own terms.
+## Development and licences
+
+[Developer and AI handoff](AGENTS.md) · [Source inventory](docs/DISTRIBUTION.md) · [Third-party notices](docs/LICENSES.md)
+
+AV_Banger project code is [GPL-2.0-or-later](LICENSE). Third-party files retain their own terms.
 
 Code from FAAD2 is copyright (c) Nero AG, www.nero.com
