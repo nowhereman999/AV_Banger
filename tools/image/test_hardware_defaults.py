@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 api = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'deploy/image/files/avb-update'))
-radio = api['pi4_radio']
+radio = api['onboard_radios']
 alsa = api['alsa_restore']
 
 
@@ -17,11 +17,12 @@ class Hardware(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         (self.root / 'etc/avb-update').mkdir(parents=True)
-        self.state = self.root / 'var/lib/systemd/rfkill' / api['BT_PATH']
+        self.state = self.root / 'var/lib/systemd/rfkill' / 'platform-soc-amba-fe201000.serial:bluetooth'
+        self.pi3 = self.state.with_name('platform-soc-amba-3f201000.serial:bluetooth')
         self.state.parent.mkdir(parents=True)
 
-    def device(self, index, kind, hard='0'):
-        d = self.root / 'sys/devices/platform/soc/fe201000.serial' / str(index)
+    def device(self, index, kind, hard='0', uart='fe201000.serial'):
+        d = self.root / 'sys/devices/platform/soc' / uart / str(index)
         d.mkdir(parents=True)
         rf = self.root / 'sys/class/rfkill'
         rf.mkdir(parents=True, exist_ok=True)
@@ -31,8 +32,46 @@ class Hardware(unittest.TestCase):
         return d / 'soft'
 
     def test_seed(self):
-        radio(self.root)
+        radio(self.root, building=True)
+        self.assertEqual(self.pi3.read_bytes(), b'0\n')
         self.assertEqual(self.state.read_bytes(), b'0\n')
+
+    def test_clean_build_does_not_touch_host_radios(self):
+        self.pi3.write_text('1')
+        bt = self.device(3, 'bluetooth', uart='3f201000.serial')
+        radio(self.root, building=True)
+        self.assertEqual(self.pi3.read_bytes(), b'0\n')
+        self.assertEqual(bt.read_text(), '1')
+
+    def test_pi3_upgrade_with_existing_pi4_marker(self):
+        (self.root / 'etc/avb-update/pi4-radio-initialized').write_text('1')
+        self.pi3.write_text('1')
+        pi4 = self.device(0, 'bluetooth')
+        wifi = self.device(1, 'wlan', uart='3f201000.serial')
+        other = self.device(2, 'bluetooth', uart='3f201000.serial-extra')
+        marker = self.root / 'etc/avb-update/pi3-radio-initialized'
+        radio(self.root)
+        self.assertFalse(marker.exists())
+        bt = self.device(3, 'bluetooth', hard='1', uart='3f201000.serial')
+        radio(self.root)
+        self.assertFalse(marker.exists())
+        bt.with_name('hard').write_text('0')
+        radio(self.root)
+        self.assertEqual(bt.read_text().strip(), '0')
+        self.assertTrue(marker.exists())
+        for device in (pi4, wifi, other):
+            self.assertEqual(device.read_text(), '1')
+        bt.write_text('1')
+        radio(self.root)
+        self.assertEqual(bt.read_text(), '1')
+
+    def test_pi3_fresh_respects_later_block(self):
+        radio(self.root, building=True)
+        self.pi3.write_text('1')
+        bt = self.device(0, 'bluetooth', uart='3f201000.serial')
+        radio(self.root)
+        self.assertEqual(bt.read_text(), '1')
+        self.assertEqual(self.pi3.read_text(), '1')
 
     def test_migrate_once(self):
         self.state.write_text('1')

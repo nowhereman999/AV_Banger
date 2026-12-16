@@ -1,6 +1,6 @@
 # AV_Banger contributor and AI handoff
 
-Read this first. The V1.0.1 release build uses sequence 7. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+Read this first. V1.0.2 uses sequence 9. V1.0.1 uses sequence 7. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
 
 ## Follow a command through the system
 
@@ -16,6 +16,7 @@ Use a clean checkout. For the renderer install a C compiler, make, pkg-config, S
 
 ```sh
 make avbvideo
+make test-minimap
 python3 tools/test_video_welcome.py
 python3 tools/test_display_modes.py
 python3 tools/test_rgb24.py
@@ -70,7 +71,7 @@ For recipe tests use a clean pi-gen checkout at the revision in `deploy/image/pi
 
 ```sh
 python3 tools/image/test_prepare.py --pi-gen "$PI_GEN" --disks "$DISKS"
-python3 tools/image/prepare.py --pi-gen "$PI_GEN" --disks "$DISKS" --out build/pi-gen-v1 --version 20261215-v1.0.1
+python3 tools/image/prepare.py --pi-gen "$PI_GEN" --disks "$DISKS" --out build/pi-gen-v1 --version 20261215-v1.0.2
 ```
 
 Use a new output path for each run. This prepares a base recipe. A fresh pi-gen build still needs comparison with the packaged payload. Run `tools/image/build.sh` only on a dedicated Linux build host. See `tools/image/make_update.py --help` for cumulative inputs and `tools/image/verify_ext4_payload.py --help` for offline verification. A local Imager manifest embeds the file location. Generate a separate manifest with an HTTPS URL for a published release.
@@ -144,3 +145,61 @@ the extended F3 login wait, protected sharing, MIRROR, MIRTEST PASS 100,
 HDMI music without an explicit route, SHIELD pairing and Power 116.
 READY displayed V1.0.1 on the fresh card. Sequence 7 was tested on Pi 4.
 Earlier Pi 3 results are separate. Pi 5 remains unverified.
+
+## V1.0.2 release checks
+
+Sequence 9 uses build revision `c8178f044e63c08d2d617b92f7057c527b941fff`.
+The public checkout includes release documentation and the HTTPS
+Imager manifest. Keep the shipped files unchanged. Use a higher signed
+sequence and update the READY version input for the next release.
+
+- Pi 4 hardware passed an upgrade from sequence 8 and a fresh install.
+  Both showed V1.0.2 on READY. MIRROR, MIRTEST PASS 100, automatic HDMI
+  audio and CoCo-only power cycling passed. On the fresh card the
+  SHIELD remote paired, password-protected sharing allowed file creation
+  and deletion, and separate guest and anonymous sessions were denied.
+- Tests with a temporary key covered upgrades from sequences 7 and 8.
+  The signed packages passed simulated startup and file comparisons.
+  Pi 3 hardware testing covered individual fixes. A complete fresh
+  sequence 9 install on Pi 3 and Pi 5 hardware testing remain open.
+- The image and updater initialize Pi 3 and Pi 4 Bluetooth independently.
+  Keep separate markers for 3f201000.serial and fe201000.serial. A blocked
+  onboard Pi 3 radio can be enabled once during migration. Subsequent
+  boots should respect the user's choice.
+
+## V1.0.2 — minimap and sprite commands
+
+Check CAPS3 mask `0800` before using E2 or E3. See the
+[video commands](docs/VIDEO.md#overview-markers). Use
+`make test-minimap` to exercise the renderer.
+
+- Bank directives `minimap`, `minidot`, `minicolor` and `minimarker` define
+  the inset, dot sizes and palette. Rebuild cached terrain on map or fog
+  edits. Panning only needs to move the viewport outline and update dots.
+- Hex `41 06 E2 id sheet frame tileX tileY` sets one of 256 independent
+  overview markers. `41 02 E2 id` hides it. The game decides which contacts
+  to publish or retain through fog. Reset and bank changes clear markers.
+- Hex `41 09 E3 id xHi xLo yHi yLo sheet frame slot` binds a sprite at
+  signed 16-bit coordinates with a minimap palette slot (0–15). Ordinary
+  movement and pose updates retain the colour. The CoCo handles minimap
+  clicks, dragging and orders.
+
+### CoCo 3 serial restart in sequence 9
+
+A live Pi 3 capture with MCS7715 showed a single 00, 159.6 ms of
+silence, then E0 FC 00 1C FC across five reads over 1.9 ms. At 115200
+this matches a 38400 VERSION query after an unmarked BREAK. See
+docs/SERIAL.md and src/main_linux.c. No CoCo changes required.
+
+On Linux run `python3 tools/test_moschip_recovery.py --bin ./avbangerd`.
+Pi 3 and Pi 4 private PTY tests passed with the candidate, including
+split reads, repeat negotiations, idle, embedded payloads, raw MIDI,
+partial matches, marked BREAK and explicit EXIT. Pi 4 BASIC daemon
+suite passed. Mac ACK guard simulation passed. PL2303 hardware has
+passed the CoCo-only restart test on Pi 4.
+
+The sequence 8 binary failed the first VERSION assertion on a private
+Pi 4 PTY. Sequence 9 passed that test and the fast PRINT suite.
+A Pi 3 with the MCS7715 recovered the first VERSION request after
+a CoCo 3 power cycle. Both launches reached the game menu at 115200
+with the same daemon process. Keep pauses and valid binary data intact.

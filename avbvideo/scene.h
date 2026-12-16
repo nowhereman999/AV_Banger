@@ -22,6 +22,7 @@ typedef struct {
         int x,y,x16,y16,mx16,my16,tx16,ty16;
         unsigned move_total,move_left;
         uint8_t sheet,frame,visible,screen_space,flip,z;
+        uint32_t mini_color; /* zero selects the bank default */
         uint8_t anim_first,anim_last,anim_speed,anim_mode,anim_timer,anim_dir;
         uint8_t path_on,path_id,path_speed,path_mode,path_i; int8_t path_dir; /* SPRPATH */
         uint8_t scale,angle;   /* SPRSCALE (41 03 84 n s: 16ths, 0 = 16) / SPRROT (41 03 85 n a: 256ths of a turn), CAPS2 4000 */
@@ -39,6 +40,17 @@ typedef struct {
     uint16_t *map,*initial_map;
     SDL_Surface *overview_tiles;
     int overview_image,overview_x,overview_y,overview_scale;
+    /* Optional cached overview inset, composited just above a HUD sprite. */
+    struct {
+        SDL_Surface *cache;
+        int anchor,x,y,cols,rows,view_w,view_h,valid;
+        uint32_t colors[16];
+        uint8_t marker_color[256]; /* palette index + 1, zero keeps the default */
+        uint8_t marker_dots[256]; /* explicit tile markers, independent of sprites */
+        uint8_t dots[256];  /* world sprite sheet -> marker size, 0 = none */
+    } mini;
+    /* Tile-anchored overview annotations, independent of sprite state. */
+    struct { uint8_t visible, sheet, frame, x, y; } markers[256];
     int cols,rows,tile_w,tile_h,scroll_x,scroll_y,map_visible;
     SDL_Rect view;           /* bank `view 1 x y w h`; empty = the whole canvas */
     int scroll_fx,scroll_fy; /* SCROLLV 1/16-pixel remainders */
@@ -89,5 +101,6 @@ int  scene_pic_bind(scene *s, unsigned sprite, const char *name);
 int  scene_pic_kill(scene *s, const char *name);
 void scene_pic_set_game(scene *s, const char *game);
 int  scene_sprite_cell(const scene *s, int id, int *w, int *h);
+SDL_Surface *scene_sheet_frame(const scene *s, uint8_t sheet, uint8_t frame, SDL_Rect *src);
 SDL_Surface *scene_sprite_sheet(const scene *s, int id, SDL_Rect *src);
 #endif

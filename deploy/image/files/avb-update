@@ -467,8 +467,8 @@ def seed_meteor(root, sbdata):
 
 
 ALSA_FIXED = "e17f53c8923c96e30d5d925f9d525235f2e2da8d084591e33993c2a05f0cb0e0"
-# Pi 4 hardware compatibility. Runs from the trusted boot/post-install path.
-BT_PATH = 'platform-soc-amba-fe201000.serial:bluetooth'
+# Exact onboard UARTs. Keep a separate first-run marker per model.
+ONBOARD_RADIOS = ((3, '3f201000.serial'), (4, 'fe201000.serial'))
 ALSA_RULE = '90-alsa-restore.rules'
 ALSA_BAD = '78db137bced7b3e9ea57659d098f49ee8636e665bb856af929164cbf80b67880'
 
@@ -482,32 +482,49 @@ def publish_default(path, data):
         os.link(tmp, path)
 
 
-def pi4_radio(root):
-    marker = root / 'etc/avb-update/pi4-radio-initialized'
+def onboard_radio(root, model, uart, *, building):
+    marker = root / f'etc/avb-update/pi{model}-radio-initialized'
     if marker.exists():
         return
-    state = root / 'var/lib/systemd/rfkill' / BT_PATH
+    state = root / 'var/lib/systemd/rfkill' / f'platform-soc-amba-{uart}:bluetooth'
+    if state.is_symlink():
+        return
     if not state.exists():
         state.parent.mkdir(parents=True, exist_ok=True)
         publish_default(state, b'0\n')
-    if state.read_bytes().strip() == b'1':
-        # Only migrate the previously missing onboard Pi 4 state. If absent,
-        # defer until this adapter is attached. Never write another radio.
+    blocked = state.read_bytes().strip() == b'1'
+    if blocked and building:
+        # Only the clean OS image is in scope. Never touch a build host's
+        # live radios through a bind-mounted /sys.
+        state.write_bytes(b'0\n')
+    elif blocked:
+        # Defer if the matching onboard adapter is absent or hard-blocked.
+        # systemd-rfkill persists the change after the kernel event.
         for dev in (root / 'sys/class/rfkill').glob('rfkill*'):
             if (dev / 'type').read_text().strip() != 'bluetooth':
                 continue
-            if '/soc/fe201000.serial/' not in dev.resolve().as_posix():
+            if not dev.resolve().is_relative_to((root / 'sys/devices/platform/soc' / uart).resolve()):
                 continue
             if (dev / 'hard').read_text().strip() != '0':
                 return
             (dev / 'soft').write_text('0\n')
             if (dev / 'soft').read_text().strip() != '0':
                 return
-            print('AV_Banger: restored Pi 4 Bluetooth default')
+            print(f'AV_Banger: restored Pi {model} Bluetooth default')
             break
         else:
             return
     publish_default(marker, b'1\n')
+
+
+def onboard_radios(root, *, building=False):
+    for model, uart in ONBOARD_RADIOS:
+        try:
+            onboard_radio(root, model, uart, building=building)
+        except OSError as error:
+            print(f'AV_Banger: Pi {model} Bluetooth: {error}', file=sys.stderr)
+            if building:
+                raise
 
 
 def alsa_restore(root):
@@ -569,7 +586,7 @@ def remote_power(root):
 
 
 def hardware_defaults(root):
-    for action in (pi4_radio, alsa_restore, remote_power):
+    for action in (onboard_radios, alsa_restore, remote_power):
         try:
             action(root)
         except OSError as error:

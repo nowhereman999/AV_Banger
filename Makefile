@@ -184,3 +184,9 @@ avbvideo: build/avbvideo
 build/avbvideo: avbvideo/*.c avbvideo/*.h src/vproto.c src/vproto.h src/video_link.h src/pic.c src/pic.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags sdl2 libpng) $(MOVIE_CFLAGS) avbvideo/*.c src/vproto.c src/pic.c -o $@ $(shell $(PKG_CONFIG) --libs sdl2 libpng) $(MOVIE_LIBS) -lm
+
+.PHONY: test-minimap
+test-minimap:
+	@mkdir -p build
+	$(CC) $(CFLAGS) -I. $(shell $(PKG_CONFIG) --cflags sdl2 libpng) $(filter-out avbvideo/main.c,$(wildcard avbvideo/*.c)) src/vproto.c src/pic.c tools/test_overview_markers.c -o build/test-minimap $(shell $(PKG_CONFIG) --libs sdl2 libpng) -lm
+	./build/test-minimap

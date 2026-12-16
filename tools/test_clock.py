@@ -26,6 +26,7 @@ def tests(bin_):
     r = Run(bin_, ['-W', '100', '-I', '3'], {'AVB_TTS': 'off'})
     try:
         c3 = caps3(r)
+        check('CAPS3 has 0800 (minimap)', c3 >= 0 and bool(c3 & 0x0800), f'0x{c3:04X}')
         check('CAPS3 has 0002 (CLOCK) and 0001 (GAME)', c3 >= 0 and (c3 & 0x0003) == 0x0003, f'0x{c3:04X}')
         # no reply for a bad kind / wrong length
         x = ask(r, 0x1F, 3)

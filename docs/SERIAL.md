@@ -333,3 +333,22 @@ start-bit extension plus matched receive polling passed on a physical 32 KB
 CoCo 1 with MosChip MCS7715 and Prolific PL2303. CoCo 2/3 timing is unchanged.
 This resolves the tested CoCo 1 link failure; it does not remove the separate
 MosChip kernel USB-stall caveat above. 
+
+### CoCo 3 restart during a 115200 session
+
+A CoCo restarted on its own starts negotiating at 38400. On a MosChip
+MCS7715 (9710:7715), a line BREAK can reach Linux as a single ordinary
+zero. The next VERSION request then arrives at the wrong receive speed.
+With the standard AUTO configuration and lossy BREAK handling, AV_Banger
+recognizes the captured restart sequence and answers that first request
+at 38400. It then allows a normal negotiation back to 115200.
+
+This applies only to a confirmed high-speed session. A pause, STOPALL
+or zero on its own leaves the speed unchanged. The detector looks for
+a separate zero after at least 40 ms of quiet at a command boundary,
+then a 110–230 ms gap and the exact sampled VERSION burst
+`E0 FC 00 1C FC` within 10 ms, followed by 4 ms of quiet. A partial
+match goes back through the regular parser. Framed payloads and raw
+MIDI do not arm the detector. This cannot recover a stalled USB port
+that delivers no bytes. New clients should still send the explicit
+fast-link exit when quitting normally.

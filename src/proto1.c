@@ -31,6 +31,11 @@ enum { T_SYNC, T_LEN, T_CMD, T_DATA, T_SUM, T_ARGS, T_BODY, T_MMODE };
 static uint32_t p_rate = 44100;
 static unsigned caps_extra;
 void proto1_set_caps_extra(unsigned c) { caps_extra = c; }
+int proto1_at_boundary(const proto1_t *p, uint32_t now)
+{
+    return p->st == T_SYNC || (p->st != T_MMODE && now - p->last_ms > TIMEOUT_MS);
+}
+
 void proto1_reset(proto1_t *p) { p->st = T_SYNC; p->vleft = 0; }
 void proto1_set_rate(uint32_t r) { p_rate = r ? r : 44100; }
 
@@ -819,7 +824,7 @@ static void dispatch(proto1_t *p, uint8_t c, const uint8_t *d, uint8_t n)
         break;
     case F1_CAPS3:
         if (n == 0) {
-            unsigned caps = CAPS3_GAME | CAPS3_CLOCK | CAPS3_FILES | CAPS3_PAIR | CAPS3_SFXLIB | CAPS3_HID | CAPS3_REMOTE | CAPS3_PRINTER | CAPS3_PIC | CAPS3_SOUNDFONT | CAPS3_FASTPRINT;
+            unsigned caps = CAPS3_GAME | CAPS3_CLOCK | CAPS3_FILES | CAPS3_PAIR | CAPS3_SFXLIB | CAPS3_HID | CAPS3_REMOTE | CAPS3_PRINTER | CAPS3_PIC | CAPS3_SOUNDFONT | CAPS3_FASTPRINT | CAPS3_MINIMAP;
             r[0] = (uint8_t)(caps >> 8); r[1] = (uint8_t)(caps & 0xFF); reply(p, c, r, 2);
         }
         break;                       /* 1.4 (CAPS2 2000) */

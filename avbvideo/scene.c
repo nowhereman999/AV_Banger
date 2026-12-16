@@ -168,11 +168,13 @@ static void blit_xform(SDL_Surface *im,const SDL_Rect *src,SDL_Surface *dst,int 
         }
     }
 }
+static void draw_minimap(scene *s);
 static void draw_sprite(scene *s,SDL_Surface *im,SDL_Rect *src,SDL_Rect *dst,int id)
 {
     if ((s->sprites[id].scale && s->sprites[id].scale!=16) || s->sprites[id].angle)
         blit_xform(im,src,s->frame,dst->x,dst->y,s->sprites[id].flip,s->sprites[id].scale,s->sprites[id].angle);
     else blit_flipped(im,src,s->frame,dst,s->sprites[id].flip);
+    if (s->mini.cache && s->map_visible && id==s->mini.anchor) draw_minimap(s);
 }
 /* The map's window on the canvas: the bank's `view 1` rectangle, or the whole canvas without one. */
 static SDL_Rect map_view(const scene *s)
@@ -300,6 +302,7 @@ void scene_mode(scene *s,int mode)
     s->text_scale=1; s->font=0; s->fg=63; s->paper=255; s->bg=0; s->image=255; s->draw.pen=63;
     s->draw_pos.x=s->draw_pos.y=0; s->draw_pos.scale=4; s->draw_pos.angle=0;
     memset(s->sprites,0,sizeof s->sprites);
+    memset(s->markers,0,sizeof s->markers);
     s->fade_from=s->fade_to=0; s->fade_total=s->fade_left=0; s->tint_a=0;
     s->map_visible=0; s->scroll_x=s->scroll_y=0;
     s->scroll_fx=s->scroll_fy=s->scroll_vx=s->scroll_vy=0;
@@ -323,6 +326,7 @@ int scene_init(scene *s,int w,int h,int mode,const char *dir)
 void scene_free(scene *s)
 {
     SDL_FreeSurface(s->mirror_frame);
+    SDL_FreeSurface(s->mini.cache);
     free(s->map); free(s->initial_map); SDL_FreeSurface(s->overview_tiles); SDL_FreeSurface(s->terrain);
     release_layer(&s->draw); release_layer(&s->text); SDL_FreeSurface(s->frame);
     for (int i=0;i<256;++i) { SDL_FreeSurface(s->sheets[i]); SDL_FreeSurface(s->images[i]); free(s->image_indices[i]); free(s->image_colors[i]); }
@@ -432,6 +436,7 @@ static void set_tile(scene *s,int x,int y,unsigned tile)
     uint16_t *cell=&s->map[y*s->cols+x];
     if (*cell==tile) return;
     *cell=tile;
+    s->mini.valid=0;
     SDL_Surface *overview=s->images[s->overview_image];
     if (overview && s->overview_tiles) {
         int n=s->overview_scale;
@@ -527,7 +532,22 @@ void scene_apply(scene *s,const uint8_t *cmd)
             return;
         }
         /* COCOWAR map extensions use the standard length-framed video stream. */
+        /* Set a world sprite and its inset color in one length-framed
+           packet. Ordinary moves and animation changes retain that color. */
+        if (sub==9 && *a==0xe3) {
+            unsigned id=a[1];
+            SDL_Rect src;
+            if (a[8]>=16 || !scene_sheet_frame(s,a[6],a[7],&src)) return;
+            sprite_xy(s,id,signed_word(a+2),signed_word(a+4));
+            s->sprites[id].sheet=a[6];
+            s->sprites[id].frame=a[7];
+            s->sprites[id].mini_color=s->mini.colors[a[8]];
+            s->sprites[id].visible=1;
+            s->sprites[id].pic=0;
+            return;
+        }
         if (sub==2 && *a==0xe0) {
+            s->mini.valid=0;
             s->terrain_fog=a[1] && s->cols==s->rows && (s->cols==96 || s->cols==128);
             if (a[1]==1) {
                 memset(s->sight,0,sizeof s->sight);
@@ -537,9 +557,24 @@ void scene_apply(scene *s,const uint8_t *cmd)
         if (sub==11 && *a==0xe1 && s->terrain_fog) {
             unsigned offset=(unsigned)a[1]*256+a[2];
             if (offset+4<=(unsigned)(s->cols*s->rows/8)) {
+                s->mini.valid=0;
                 memcpy(s->sight+offset,a+3,4);
                 memcpy(s->explored+offset,a+7,4);
             }
+        }
+        if (sub && *a==0xe2) {
+            /* 41 06 E2 id sheet frame tileX tileY, or 41 02 E2 id to hide. */
+            if (sub==2) s->markers[a[1]].visible=0;
+            if (sub==6 && s->overview_scale>0 && a[4]<s->cols && a[5]<s->rows) {
+                SDL_Rect src;
+                if (scene_sheet_frame(s,a[2],a[3],&src)) {
+                    unsigned id=a[1];
+                    s->markers[id].sheet=a[2]; s->markers[id].frame=a[3];
+                    s->markers[id].x=a[4]; s->markers[id].y=a[5];
+                    s->markers[id].visible=1;
+                }
+            }
+            return;
         }
         if (sub>=2 && *a==0x83) {               /* PATHDEF id x1H x1L y1H y1L ... (0 points clears) */
             unsigned id=a[1], n=(sub-2)/4;
@@ -607,6 +642,7 @@ void scene_apply(scene *s,const uint8_t *cmd)
     text_window *v=&s->windows[s->window];
     switch(sub) {
     case 0:
+        s->mini.valid=0;
         s->terrain_fog=0;
         memset(s->path_n,0,sizeof s->path_n);
         if (s->initial_map) {
@@ -768,6 +804,79 @@ static int terrain_light(const scene *s,int x,int y)
     return (s->explored[byte]&mask)!=0;
 }
 
+/* Reuse the live overview (including tile edits). Rebuild once per batch of
+ * fog/terrain changes. Camera movement and animation only blit the cache,
+ * project published world sprites and stroke the viewport. */
+static void draw_minimap(scene *s)
+{
+    SDL_Surface *cache=s->mini.cache;
+    const int w=cache->w,h=cache->h,cols=s->mini.cols,rows=s->mini.rows;
+    if (!s->mini.valid) {
+        SDL_Surface *im=s->images[s->overview_image];
+        int scale=s->overview_scale;
+        for (int y=0;y<h;y++) {
+            int ty=y*rows/h;
+            const uint8_t *row=(uint8_t *)im->pixels+(s->overview_y+ty*scale+scale/2)*im->pitch;
+            uint32_t *out=(uint32_t *)((uint8_t *)cache->pixels+y*cache->pitch);
+            for (int x=0;x<w;x++) {
+                int tx=x*cols/w, light=s->terrain_fog?terrain_light(s,tx,ty):2;
+                const uint8_t *p=row+4*(s->overview_x+tx*scale+scale/2);
+                unsigned rgb=(p[0]<<16)|(p[1]<<8)|p[2];
+                out[x]=0xff000000u|(light==2?rgb:light?(rgb&0xfefefeu)>>1:0);
+            }
+        }
+        s->mini.valid=1;
+    }
+    SDL_Rect box={s->mini.x,s->mini.y,w,h},dst=box,prev,clip;
+    SDL_GetClipRect(s->frame,&prev);
+    if (!SDL_IntersectRect(&prev,&box,&clip)) return;
+    SDL_BlitSurface(cache,NULL,s->frame,&dst);
+    SDL_SetClipRect(s->frame,&clip);
+    int width=cols*s->tile_w,height=rows*s->tile_h;
+    for (int i=0;i<256;i++) {
+        if (!s->sprites[i].visible || s->sprites[i].screen_space || s->sprites[i].pic) continue;
+        int sheet=s->sprites[i].sheet, side=s->mini.dots[sheet];
+        if (!side) continue;
+        int x=s->sprites[i].x+s->cell_w[sheet]/2, y=s->sprites[i].y+s->cell_h[sheet]/2;
+        if (x<0 || y<0 || x>=width || y>=height) continue;
+        if (s->terrain_fog && !terrain_light(s,x/s->tile_w,y/s->tile_h)) continue;
+        SDL_Rect dot={box.x+x*w/width-side/2,box.y+y*h/height-side/2,side,side};
+        uint32_t color=s->sprites[i].mini_color;
+        SDL_FillRect(s->frame,&dot,color?color:(side>2?0xffe1bd78u:0xffffff48u));
+    }
+    /* The host publishes known positions independently of its sprite pool.
+       Batch same-colour markers, including ones beyond the current sight mask. */
+    SDL_Rect dots[256];
+    int count=0;
+    uint32_t batch=0;
+    for (int i=0;i<256;i++) {
+        if (!s->markers[i].visible) continue;
+        int side=s->mini.marker_dots[s->markers[i].sheet];
+        int tx=s->markers[i].x,ty=s->markers[i].y;
+        if (!side || tx>=cols || ty>=rows) continue;
+        int slot=s->mini.marker_color[s->markers[i].sheet];
+        uint32_t color=slot?s->mini.colors[slot-1]:0;
+        if (!color) color=0xffffff48u;
+        if (count && color!=batch) {
+            SDL_FillRects(s->frame,dots,count,batch);
+            count=0;
+        }
+        batch=color;
+        /* Keep a full dot on edge tiles even under the camera border. */
+        int dx=(2*tx+1)*w/(2*cols)-side/2, dy=(2*ty+1)*h/(2*rows)-side/2;
+        dots[count++]=(SDL_Rect){box.x+SDL_clamp(dx,0,SDL_max(0,w-side)),
+                                 box.y+SDL_clamp(dy,0,SDL_max(0,h-side)),side,side};
+    }
+    if (count) SDL_FillRects(s->frame,dots,count,batch);
+    int vw=SDL_min(w,SDL_max(2,(s->mini.view_w*w+width/2)/width));
+    int vh=SDL_min(h,SDL_max(2,(s->mini.view_h*h+height/2)/height));
+    int x=box.x+SDL_clamp(s->scroll_x*w/width,0,w-vw);
+    int y=box.y+SDL_clamp(s->scroll_y*h/height,0,h-vh);
+    SDL_Rect edges[]={{x,y,vw,1},{x,y+vh-1,vw,1},{x,y,1,vh},{x+vw-1,y,1,vh}};
+    SDL_FillRects(s->frame,edges,4,0xffffffffu);
+    SDL_SetClipRect(s->frame,&prev);
+}
+
 static void shade_terrain(scene *s,int ox,int oy,int w,int h,SDL_Rect clip)
 {
     int left=SDL_max(0,(clip.x-ox)/w), top=SDL_max(0,(clip.y-oy)/h);
@@ -853,6 +962,19 @@ SDL_Surface *scene_frame(scene *s)
             shade_terrain(s,view.x-s->scroll_x,view.y-s->scroll_y,s->tile_w,s->tile_h,clip);
         else if (!s->map_visible && s->image==s->overview_image && s->overview_scale)
             shade_terrain(s,s->overview_x,s->overview_y,s->overview_scale,s->overview_scale,screen);
+    }
+    /* Like an overview image, markers sit above shaded ground. The host
+       decides which sightings to retain. Sprites (e.g. pointers) stay on top. */
+    if ((s->layers&1) && !s->map_visible && s->image==s->overview_image && s->overview_scale>0) {
+        for (unsigned i=0;i<256;i++) {
+            if (!s->markers[i].visible) continue;
+            SDL_Rect src;
+            SDL_Surface *im=scene_sheet_frame(s,s->markers[i].sheet,s->markers[i].frame,&src);
+            if (!im) continue;
+            SDL_Rect dst={s->overview_x+s->markers[i].x*s->overview_scale,
+                          s->overview_y+s->markers[i].y*s->overview_scale,0,0};
+            SDL_BlitSurface(im,&src,s->frame,&dst);
+        }
     }
     uint8_t depth[256];
     int used=0;

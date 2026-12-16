@@ -4,7 +4,7 @@ AV_Banger turns a Raspberry Pi into an HDMI graphics and audio companion for a
 CoCo. The image already contains AV_Banger and its dependencies: you do not need
 to compile it or install Raspberry Pi OS separately.
 
-**V1.0.1** targets Raspberry Pi 3, 4 and 5. Sequence 7 was tested on Pi 4. Earlier builds were also tested on Pi 3.
+**V1.0.2** targets Raspberry Pi 3, 4 and 5. Sequence 9 was tested as a fresh installation and upgrade on Pi 4. Pi 3 testing included CoCo 3 serial recovery.
 Pi 5 and some CoCo memory combinations still need physical verification.
 
 **File sharing starts disabled.** Use only a trusted network. Guest sharing permits anyone with access
@@ -86,7 +86,7 @@ See [serial wiring and electrical levels](../SERIAL.md) for cable details.
 
 ## 1. Configure and write with Raspberry Pi Imager
 
-Download the [manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.1/AV_Banger.rpi-imager-manifest) and follow the [verification instructions](../SIGNED_UPDATES.md).
+Download the [manifest](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.2/AV_Banger.rpi-imager-manifest) and follow the [verification instructions](../SIGNED_UPDATES.md).
 
 ### Load the manifest in Imager
 
@@ -107,7 +107,7 @@ file through **App Options** restored the list. If you see this, start at step 2
 
 ### Choose your Pi and write the card
 
-1. Choose your Pi and **AV_Banger V1.0.1**. Select the spare microSD card. Writing erases it.
+1. Choose your Pi and **AV_Banger V1.0.2**. Select the spare microSD card. Writing erases it.
 2. Set a unique device name, keyboard/layout and timezone, then your own username
    and password. Configure Wi-Fi/country if wanted. Ethernet uses DHCP normally.
 3. Enable SSH if wanted and choose an authentication option as described below.
@@ -470,7 +470,7 @@ the mirror. It does not by itself prove the daemon is ready: `avb-status` and
 
 ## Network media share and Pi maintenance console
 
-V1.0.1 starts with sharing off. No extra Imager or first-boot question is required.
+V1.0.2 starts with sharing off. No extra Imager or first-boot question is required.
 Direct card access and CoCo commands work without networking.
 
 1. From READY or the mirror press **Ctrl+Alt+F3** on the Pi USB keyboard (add Fn
@@ -592,7 +592,7 @@ changes. Restart AV_Banger to restore automatic choices after manual routing.
 
 Starting with RC9, the lower right of the HDMI
 welcome screen shows the product version and release in dark green.
-The V1.0.1 label identifies the product release. The serial protocol has its own version number.
+The V1.0.2 label identifies the product release. The serial protocol has its own version number.
 DEV indicates a development build or unavailable release data. Include
 this corner in support photos before running MIRROR.
 

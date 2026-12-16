@@ -182,6 +182,38 @@ scene *read_bank(const char *dir,int mode,unsigned id)
             bank->depth_first=i; bank->depth_count=count;
             continue;
         }
+        if (!strcmp(kind,"minimap")) {
+            int w,h;
+            if (bank->mini.cache || sscanf(line,"%*s %*d %d %d %d %d %d %d %d %d",
+                    &bank->mini.x,&bank->mini.y,&w,&h,&bank->mini.cols,&bank->mini.rows,
+                    &bank->mini.view_w,&bank->mini.view_h)!=8 ||
+                    bank->mini.x<0 || bank->mini.y<0 || bank->mini.x>4096 || bank->mini.y>4096 ||
+                    w<1 || h<1 || w>512 || h>512 || bank->mini.cols<1 || bank->mini.rows<1 ||
+                    bank->mini.view_w<1 || bank->mini.view_h<1 ||
+                    bank->mini.view_w>4096 || bank->mini.view_h>4096) { ok=0; break; }
+            bank->mini.anchor=i;
+            bank->mini.cache=SDL_CreateRGBSurfaceWithFormat(0,w,h,32,SDL_PIXELFORMAT_ARGB8888);
+            if (!bank->mini.cache) { ok=0; break; }
+            SDL_SetSurfaceBlendMode(bank->mini.cache,SDL_BLENDMODE_NONE);
+            continue;
+        }
+        if (!strcmp(kind,"minicolor")) {
+            unsigned r,g,b;
+            if (i>=16 || sscanf(line,"%*s %*d %u %u %u",&r,&g,&b)!=3 ||
+                r>255 || g>255 || b>255) { ok=0; break; }
+            bank->mini.colors[i]=0xff000000u|(r<<16)|(g<<8)|b;
+            continue;
+        }
+        if (!strcmp(kind,"minidot") || !strcmp(kind,"minimarker")) {
+            int side, color=-1;
+            if (sscanf(line,"%*s %*d %d %d",&side,&color)<1 ||
+                side<0 || side>16 || color< -1 || color>=16) { ok=0; break; }
+            if (!strcmp(kind,"minimarker")) {
+                bank->mini.marker_dots[i]=side;
+                bank->mini.marker_color[i]=color+1;
+            } else bank->mini.dots[i]=side;
+            continue;
+        }
         if (fields<3) continue;
         if (name[0]=='/' || strstr(name,"..") || snprintf(path,sizeof path,"%s/%s",base,name)>=(int)sizeof path) { ok=0; break; }
         if (!strcmp(kind,"tiles") && i==0) {
@@ -228,6 +260,14 @@ scene *read_bank(const char *dir,int mode,unsigned id)
         if (!ok) { fprintf(stderr,"bank %u: cannot load %s\n",id,path); break; }
     }
     fclose(f);
+    if (ok && bank->mini.cache) {
+        SDL_Surface *im=bank->images[bank->overview_image];
+        ok=im && bank->overview_tiles && bank->map && bank->terrain &&
+            bank->mini.cols<=bank->cols && bank->mini.rows<=bank->rows &&
+            bank->overview_x<=im->w && bank->overview_y<=im->h &&
+            bank->mini.cols<=(im->w-bank->overview_x)/bank->overview_scale &&
+            bank->mini.rows<=(im->h-bank->overview_y)/bank->overview_scale;
+    }
     if (ok && bank->map) {
         size_t bytes=(size_t)bank->cols*bank->rows*sizeof(*bank->map);
         bank->initial_map=malloc(bytes);
@@ -258,6 +298,11 @@ void install_bank(scene *s,scene *bank)
     SDL_FreeSurface(s->terrain); s->terrain=bank->terrain; bank->terrain=NULL;
     free(s->initial_map); s->initial_map=bank->initial_map; bank->initial_map=NULL;
     SDL_FreeSurface(s->overview_tiles); s->overview_tiles=bank->overview_tiles; bank->overview_tiles=NULL;
+    memset(s->markers,0,sizeof s->markers);
+    for (int i=0;i<256;i++) s->sprites[i].mini_color=0;
+    SDL_FreeSurface(s->mini.cache);
+    s->mini=bank->mini;
+    bank->mini.cache=NULL;
     s->overview_image=bank->overview_image; s->overview_scale=bank->overview_scale;
     s->overview_x=bank->overview_x; s->overview_y=bank->overview_y;
     s->depth_first=bank->depth_first; s->depth_count=bank->depth_count;

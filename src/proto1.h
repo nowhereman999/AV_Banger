@@ -237,6 +237,7 @@ extern "C" {
 #define F1_FASTPRINT  0x33
 #define F1_MOVIE      0x35  /* sub: 0 play, 1 stop, 2 pause, 3 resume, 4 seek, 5 skip, 6 vol, 7 speed, 8 stat */
 #define CAPS3_FASTPRINT 0x0400
+#define CAPS3_MINIMAP   0x0800 /* video 41 E2/E3 and bank minimap */
 #define FP_LINE_MAX 96
 #define F1_CUE        0x20  /* id kind ...: kind 0 chip ms (H M L), 1 chip order row, 2 song ms (H M L) */
 #define F1_CUECLEAR   0x21
@@ -280,6 +281,7 @@ void     proto1_init(proto1_t *p, proto1_reply_fn fn, void *ctx);
 void     proto1_feed(proto1_t *p, uint8_t b, uint32_t now_ms);
 /* UART mirror session: ignore unframed bytes, including after a packet timeout. */
 void     proto1_feed_framed(proto1_t *p, uint8_t b, uint32_t now_ms);
+int      proto1_at_boundary(const proto1_t *p, uint32_t now);
 void     proto1_reset(proto1_t *p);          /* drop a half-received command (state only) */
 void     proto1_set_caps_extra(unsigned caps); /* daemon: extra VERSION caps (CAP_BASIC) */
 unsigned proto1_build(uint8_t *out, uint8_t cmd, const uint8_t *data, uint8_t len);

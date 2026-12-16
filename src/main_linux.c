@@ -296,6 +296,7 @@ static int link_mode_on;                    /* link_mode initialised (BASIC/AUTO
  * changes value. Checked every second (a few readdir()s while on the fallback, one stat() and one
  * ioctl() while on a USB adapter) and at once when a read reports a hang-up. */
 #define PORT_CHECK_MS 1000
+static int port_mcs7715;
 static int port_auto, uart_marks, port_is_gpio, port_is_fallback;
 static char port_spec[UART_PATH];           /* explicit device (-d PATH / name, or AVB_SERIAL) */
 static char port_path[UART_PATH], port_real[UART_PATH];
@@ -320,7 +321,9 @@ static int port_failed_find(const char *path, int add)
 static void port_adapter_notes(const char *path)
 {
     unsigned vid = 0, pid = 0;
+    port_mcs7715 = !uart_marks && !strncmp(path, "/dev/pts/", 9) && getenv("COCOMIXER_TEST_MCS7715");
     if (uart_usb_ids(path, &vid, &pid)) return;
+    port_mcs7715 = vid == 0x9710 && pid == 0x7715;
     int mos = vid == 0x9710 && (pid == 0x7715 || pid == 0x7720);
     if (strstr(path, "ttyACM") || uart_is_acm(path)) {         /* cdc_acm clears bulk-in stalls itself */
         plat_log("serial: USB adapter %04x:%04x (cdc_acm); kernel bulk-in stall recovery on (cdc_acm)", vid, pid);
@@ -768,6 +771,44 @@ static void rate_byte(link_t *p, uint8_t b)
     }
 }
 
+/* MCS7715 can deliver BREAK as a plain NOP. At 115200 the four-byte
+ * 38400 VERSION query then samples as the burst below. A NOP alone
+ * must never disconnect an idle client. Only defer a possible burst,
+ * at a command boundary, and replay every byte on a near miss. */
+static const uint8_t wake_query[] = {0xe0,0xfc,0,0x1c,0xfc};
+static struct { uint32_t zero, first; unsigned armed, used; } wake;
+
+static void wake_flush(link_t *p)
+{
+    unsigned n = wake.used;
+    wake.used = wake.armed = 0;
+    for (unsigned i = 0; i < n; ++i) rate_byte(p, wake_query[i]);
+}
+
+static void high_read(link_t *p, const uint8_t *b, ssize_t n)
+{
+    if (n <= 0) return;
+    if (port_mcs7715 && link_mode.weak && rate_high == 1 && !rate_token && !tty_mark) {
+        uint32_t now = plat_ms();
+        if (wake.armed) {
+            uint32_t gap = now - wake.zero;
+            if ((wake.used ? now - wake.first <= 10 : gap >= 110 && gap <= 230)
+                && (size_t)n <= sizeof wake_query - wake.used
+                && !memcmp(b, wake_query + wake.used, (size_t)n)) {
+                if (!wake.used) wake.first = now;
+                wake.used += (unsigned)n;
+                return;
+            }
+            wake_flush(p);
+        }
+        if (n == 1 && !b[0] && now - p->p1.last_ms >= 40 && proto1_at_boundary(&p->p1, now)) {
+            wake.armed = 1;
+            wake.zero = now;
+        }
+    }
+    for (ssize_t i = 0; i < n && rate_high; ++i) rate_byte(p, b[i]);
+}
+
 /* 1.4: break/framing-error reports on this port are lossy (USB adapters: the PL2303 sends the flag apart
  * from the data, so it gets lost or lands on the wrong byte); AVB_SERIAL_BREAKS=exact|lossy overrides */
 static void link_breaks_apply(void)
@@ -782,6 +823,7 @@ static void link_breaks_apply(void)
 /* 1.4: after a port switch: a fresh link at the startup speed (BASIC/CoCoMp3 settings unchanged) */
 static void port_link_reset(link_t *p)
 {
+    wake.armed = wake.used = 0;
     rate_high = 0; rate_token = 0; confirm_used = 0; tty_mark = 0; rate_exit_pending = 0;
     pthread_mutex_lock(&cmd_mx); proto1_reset(&p->p1); pthread_mutex_unlock(&cmd_mx);
     if (link_mode_on) { avbmode_force(&link_mode, AVBM_AUTO, 0); link_breaks_apply(); }  /* 38400, TX released (-Y on: CoCoMp3 9600) */
@@ -997,13 +1039,32 @@ static void *uart_thread(void *a)
         if (rate_high) {                    /* 115200, or waiting for its confirm: link modes bypassed */
             struct pollfd hp = { .fd = uart_fd, .events = POLLIN };
             if (rate_token && plat_ms() - confirm_start >= 500) rate_reset(&p);
-            else if (poll(&hp, 1, rate_token ? 10 : 100) > 0) {
+            else {
+                int ready = poll(&hp, 1, wake.used ? 4 : rate_token ? 10 : 100);
+                if (ready < 0) continue;
+                if (!ready && wake.used == sizeof wake_query) {
+                    /* Quiet tail excludes a matching prefix in a longer write.
+                     * Run VERSION through the normal parser, including PARMRK
+                     * escaping, so the very first request gets a real reply. */
+                    static const uint8_t version[] = {0x7e,0,1,0xff,0xff};
+                    wake.armed = wake.used = 0;
+                    rate_reset(&p);
+                    avbmode_reconnect(&link_mode, plat_ms());
+                    avbmode_rx(&link_mode, version, sizeof version, plat_ms());
+                    plat_log("uart: MCS7715 recovered 38400 VERSION after unmarked BREAK");
+                    wait = 1;
+                    continue;
+                }
+                if (!ready) {
+                    if (wake.used && plat_ms() - wake.first >= 10) wake_flush(&p);
+                    continue;
+                }
                 if (!(hp.revents & POLLIN)) { port_dead = 1; continue; }
                 ssize_t n = read(uart_fd, b, sizeof b);
                 if (n <= 0 && errno != EINTR && errno != EAGAIN) { port_reader_error(n); if (!port_dead) { plat_log("uart read: %s", strerror(errno)); usleep(100000); } }
-                for (ssize_t i = 0; i < n && rate_high; ++i) rate_byte(&p, b[i]);   /* rest dropped after a reset */
+                high_read(&p, b, n);
             }
-            if (!rate_high) { avbmode_reconnect(&link_mode, plat_ms()); wait = 1; }
+            if (!rate_high) { wake.armed = wake.used = 0; avbmode_reconnect(&link_mode, plat_ms()); wait = 1; }
             continue;
         }
         struct pollfd pfs[6]; int np = 0, uart_i = 0, want_out = 0;

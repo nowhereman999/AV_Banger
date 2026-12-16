@@ -144,7 +144,11 @@ SDL_Surface *scene_sprite_sheet(const scene *s, int id, SDL_Rect *src)
         *src = (SDL_Rect){ 0, 0, s->pics[p - 1].w, s->pics[p - 1].h };
         return s->pics[p - 1].rgba;
     }
-    int sheet = s->sprites[id].sheet, frame = s->sprites[id].frame;
+    return scene_sheet_frame(s, s->sprites[id].sheet, s->sprites[id].frame, src);
+}
+
+SDL_Surface *scene_sheet_frame(const scene *s, uint8_t sheet, uint8_t frame, SDL_Rect *src)
+{
     SDL_Surface *im = s->sheets[sheet];
     if (!im) return NULL;
     int w = s->cell_w[sheet], h = s->cell_h[sheet];

@@ -70,7 +70,7 @@ from pathlib import Path
 import runpy
 api = runpy.run_path('/usr/local/sbin/avb-update')
 root = Path('/')
-api['pi4_radio'](root)
+api['onboard_radios'](root, building=True)
 api['alsa_restore'](root)
 api['remote_power'](root)
 HARDWARE

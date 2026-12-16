@@ -1,3 +1,28 @@
+# AV_Banger V1.0.2
+
+Sequence 9 fixes a restart problem with the MosChip MCS7715 adapter.
+If you power-cycle a CoCo 3 while connected at 115200 baud, AV_Banger
+can recognize the initial 38400 VERSION request even when this adapter
+loses the BREAK indication. The Pi 3 recovered on the first launch
+after a CoCo-only power cycle in hardware testing. No game changes
+or new CoCo disks are required.
+
+V1.0.2 also adds a live minimap, a scrolling camera outline and colour-coded
+contacts. Games can track up to 256 remembered positions without spending
+sprite slots. One command sets a sprite’s position, artwork and minimap
+colour. Games choose which sightings to retain under fog. See the
+[capability check and packet layouts](VIDEO.md#overview-markers).
+
+The Pi 3 and Pi 4 now initialize onboard Bluetooth independently. The first
+upgrade can enable a previously blocked onboard Pi 3 radio once. If you
+prefer it off, disable it again after the upgrade. Subsequent boots respect
+your choice.
+
+Use the signed updater on V1.0.1 or a fresh image for V1.0 and earlier.
+Both paths use V1.0.2 on READY. The six official CoCo disks are unchanged.
+Game assets are supplied separately. This application update leaves
+Raspberry Pi OS packages unchanged.
+
 # AV_Banger V1.0.1
 
 The Pi checks the release signature before unpacking any software update.

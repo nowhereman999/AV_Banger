@@ -346,3 +346,64 @@ reopens or underruns. Repeat with separate analogue audio. Record actual fps,
 renderer CPU against the 15%-of-one-core target and audio stats. These are
 hardware measurements outstanding at handoff. Later COCOWAR integration will
 put the full game on HDMI, with Pi logs and optional CoCo-side diagnostics.
+
+### Overview markers
+
+After checking video support and renderer readiness, send the CAPS3 query
+`7E 00 1E E2` (hex). Read the two data bytes in big-endian order and test
+the word with mask `0800`. This bit covers both E2 and E3 and the bank
+directives below. If absent or the query times out, skip E2 and use
+`40 11 id xHi xLo yHi yLo` followed by `40 10 id sheet frame` for each
+world sprite. Sending E3 alone to V1.0.1 leaves the sprite unplaced.
+Keep the daemon and renderer at the same release.
+
+A bank with an overview image and map can display up to 256 independent
+tile markers. Send hex `41 06 E2 id sheet frame x y` to place or replace a
+marker, or `41 02 E2 id` to remove it. Each field is one byte. Coordinates
+start at tile (0,0) and use the bank's overview origin and scale. Choose
+a sheet already sized for that scale. Invalid frames and coordinates are
+ignored. Mode changes, VRESET and bank installation remove all markers.
+
+The renderer draws markers in ascending ID order over the shaded overview
+image and underneath sprites. Markers are independent of sprite visibility,
+movement, collisions and sprite IDs. The host chooses which markers remain
+visible as sight changes. This extension uses the existing variable-length
+video channel. An older renderer ignores it.
+
+### Optional live minimap
+
+A bank with a tile map and overview may add these lines.
+
+```
+minimap 254 512 182 128 128 96 96 512 320
+minidot 7 4
+minidot 0 2
+minicolor 1 12 72 204
+minimarker 5 2 1
+```
+
+The arguments after `minimap` are the anchor sprite ID, screen X/Y,
+inset width/height (1–512 pixels), playable columns/rows excluding
+padding and playable viewport width/height in pixels. Use a fixed
+screen-space anchor below the cursor in drawing order. The inset appears
+over that sprite during map play and disappears when the anchor is hidden.
+The white box follows scroll. Terrain edits and fog invalidate a cached
+surface. No extra serial commands are needed.
+
+`minidot` takes a sheet and a square size (0 disables, 1–16 pixels).
+Small dots are yellow, larger ones gold. Sprite dots respect unexplored cells.
+Define a colour with `minicolor slot R G B` (slot 0–15, channels 0–255).
+The optional command `41 09 E3 id xHi xLo yHi yLo sheet frame slot` sets
+a visible sprite at signed 16-bit coordinates with that inset colour.
+Position, pose and sheet changes keep the colour until another E3 or a
+reset or bank replacement. Invalid slots and frames leave the sprite unchanged. Unassigned colours use the size-based defaults. Only sheets with
+a nonzero minidot size appear. The world sprite itself keeps its artwork.
+
+Optional `minimarker sheet size [slot]` selects a colour (default yellow) for
+E2 markers on that sheet (same size range). These use tile centers, remain
+visible over fog and cost no sprite slots. Publish only positions the player
+should know. Hide with E2 by ID or clear with VRESET. The camera outline
+is drawn last.
+The host controls culling and visibility. No faction is inferred.
+For input, subtract the inset origin, scale each axis by the playable
+tile count divided by the corresponding inset size, and clamp the camera.
