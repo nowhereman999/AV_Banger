@@ -16,10 +16,6 @@ Use a spare microSD card of **16 GB or larger**. Writing the image erases the se
 
 **Empty device list or greyed-out Next?** If you double-clicked the manifest, repeat steps 2 and 3 from inside Imager. See the [step-by-step guide](docs/image/USER_SETUP.md#load-the-manifest-in-imager).
 
-**Already on V1.0.1?** Back up your media and custom disks. Copy the [signed updater](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.2/avbanger-update.avb) to the top level of the AVBanger share. Wait for the transfer to finish, eject the share and reboot. Confirm **V1.0.2** on READY. The six CoCo disks are unchanged.
-
-**Already using V1.0 or an RC?** Back up your media and custom disks and follow the fresh installation steps above. Those versions cannot verify signed updates.
-
 ## Start mirroring
 
 Download and unzip the [six CoCo disks](https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.2/AV_Banger-1.0.2-CoCo-disks.zip). Back up customized disks and unload the destination disk before copying the matching image to your CoCo storage.
