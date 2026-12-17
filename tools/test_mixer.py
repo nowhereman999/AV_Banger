@@ -441,7 +441,50 @@ def say_tests(lib):
     check('replacing sfx 255 stops only its voices (never plays freed data)', lib.mixer_sfx_playing(255) == 0 and lib.mixer_sfx_playing(3) == 1)
     render(lib, 441); lib.mixer_stop_all()
 
+def tone_tests(lib):
+    lib.test_reset()
+    lib.mixer_init(44100)
+    C.c_int.in_dll(lib, 'stream_on').value=0
+    def send(*values):
+        return lib.mixer_sound(bytes(values),len(values))
+    def stereo(n):
+        samples=memoryview(render(lib,n)).cast('h')
+        return samples[::2].tolist(), samples[1::2].tolist()
+    for pitch in (1,89,200,255):
+        assert send(pitch,15,255,128,1)==0
+        left,right=stereo(44099)
+        freq=sum(a<=0<b for a,b in zip(left,left[1:]))
+        check('SOUND pitch '+str(pitch), left==right and abs(freq-894886.25/(99+20*(256-pitch)))<1.5, freq)
+        assert lib.mixer_sfx_busy(-1,None)==1
+        render(lib,1)
+        assert lib.mixer_sfx_busy(-1,None)==0 and not any(render(lib,128))
+    assert send(1,1,255,0,1)==send(2,1,255,255,1)==0
+    a,b=stereo(2940)
+    c,d=stereo(2940)
+    check('SOUND consecutive notes and hard pans',any(a) and not any(b) and not any(c) and any(d))
+    assert send(1,20,255,0,1)==send(2,20,255,255,2)==0
+    a,b=stereo(500)
+    assert any(a) and any(b)
+    assert send(1)==0
+    a,b=stereo(500)
+    check('SOUND stop one part',not any(a) and any(b))
+    assert send(0)==0 and not any(render(lib,100))
+    for bad in [(),(9,),(0,1,2,3,1),(1,0,2,3,1),(1,1,2,3,0),(1,1,2,3,9),(1,1)]:
+        assert send(*bad)==2
+    for i in range(1,9):
+        for _ in range(256): assert send(89,1,100,128,i)==0
+        assert send(1,1,255,128,i)==4
+    check('SOUND eight bounded queues',lib.mixer_sfx_busy(-1,None)==8)
+    lib.mixer_stop_all()
+    assert not any(render(lib,500))
+    lib.mixer_init(44101)
+    for _ in range(15): assert send(1,1,0,128,1)==0
+    assert not any(render(lib,44100)) and lib.mixer_sfx_busy(-1,None)==1
+    render(lib,1)
+    check('SOUND fractional timing and silence',not lib.mixer_sfx_busy(-1,None))
+
 if __name__ == '__main__':
+    tone_tests(build(os.path.join(ROOT, 'src/mixer.c'), 'tones'))
     ref = sys.argv[sys.argv.index('--ref') + 1] if '--ref' in sys.argv else '954fc20'
     identity_test(ref)
     unit_tests(build(os.path.join(ROOT, 'src/mixer.c'), 'unit'))

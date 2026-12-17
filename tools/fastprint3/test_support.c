@@ -14,6 +14,13 @@ unsigned test_plays(void){return plays;}
 unsigned test_master(void){return master;}
 unsigned test_video(uint8_t*out){memcpy(out,video,video_n);return video_n;}
 void test_busy(unsigned b){busy=b;}
+static unsigned play_calls;
+unsigned test_play_calls(void){return play_calls;}
+int midi_enabled(void){return 1;}
+int midi_play(const uint8_t *data,unsigned n){
+    play_calls++;
+    return n==4 && !memcmp(data,"XQ$;",4) ? 2 : 0;
+}
 static unsigned midi_bytes;
 void midi_in_byte(midi_in_t*m,uint8_t b){(void)m;(void)b;midi_bytes++;}
 unsigned test_midi_bytes(void){return midi_bytes;}
@@ -37,3 +44,10 @@ unsigned avbv_query(uint32_t now,uint8_t query,uint8_t sprite,uint8_t*out){
 }
 void avbv_movie_set_vol(uint8_t v){(void)v;}
 void avbv_movie_stat(uint8_t out[8]){memset(out,0,8);}
+
+static unsigned tone_calls;
+unsigned test_tone_calls(void){return tone_calls;}
+int mixer_sound(const uint8_t *data,unsigned n){
+    tone_calls++;
+    return n==5 && data[0]==99 ? 4 : 0;
+}

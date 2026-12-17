@@ -336,6 +336,13 @@ static void fastprint(proto1_t *p, const uint8_t *d, unsigned n)
         fp_result(p);
         return;
     }
+    /* A PLAY or SOUND line produces exactly one frame. Capture queue and runtime
+     * errors here, after duplicate suppression and before acknowledging. */
+    if (count>=4 && out[0]==P1_SYNC && (out[2]==F1_PLAY || out[2]==F1_SOUND) && count==out[1]+4u) {
+        p->fp_status=(uint8_t)(out[2]==F1_SOUND ? mixer_sound(out+3,out[1]) : midi_play(out+3,out[1]));
+        fp_result(p);
+        return;
+    }
     /* WAIT may end a compound line, but commands after it need a new PRINT.
      * Walk translated command boundaries before executing any prefix. */
     for (unsigned i = 0; i < count;) {
@@ -798,6 +805,12 @@ static void dispatch(proto1_t *p, uint8_t c, const uint8_t *d, uint8_t n)
             }
         }
         break;
+    case F1_SOUND:
+        if (mixer_sound(d,n)) plat_log("SOUND: invalid parameters or full queue");
+        break;
+    case F1_PLAY:
+        if (midi_play(d,n)) plat_log("PLAY: invalid score, full queue or MIDI unavailable");
+        break;
     case F1_FASTPRINT: fastprint(p, d, n); break;
     case F1_MOVIE:
         if (n >= 1) {
@@ -825,6 +838,8 @@ static void dispatch(proto1_t *p, uint8_t c, const uint8_t *d, uint8_t n)
     case F1_CAPS3:
         if (n == 0) {
             unsigned caps = CAPS3_GAME | CAPS3_CLOCK | CAPS3_FILES | CAPS3_PAIR | CAPS3_SFXLIB | CAPS3_HID | CAPS3_REMOTE | CAPS3_PRINTER | CAPS3_PIC | CAPS3_SOUNDFONT | CAPS3_FASTPRINT | CAPS3_MINIMAP;
+            caps |= CAPS3_SOUND;
+            if (midi_enabled()) caps |= CAPS3_PLAY;
             r[0] = (uint8_t)(caps >> 8); r[1] = (uint8_t)(caps & 0xFF); reply(p, c, r, 2);
         }
         break;                       /* 1.4 (CAPS2 2000) */

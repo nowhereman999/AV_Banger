@@ -28,6 +28,7 @@ int      midi_enabled(void);       /* synth exists */
 int      midi_ready(void);         /* soundfont loaded */
 void     midi_in_reset(midi_in_t *m);
 void     midi_in_byte(midi_in_t *m, uint8_t b);   /* feed one raw MIDI byte */
+int      midi_play(const uint8_t *body, unsigned n); /* 0 OK, 2 invalid, 3 disabled, 4 full */
 void     midi_panic(void);         /* live bus only: all sound off + reset controllers on 16 ch */
 void     midi_gm_reset(void);      /* live bus only: reset to a fresh engine state */
 void     midi_set_vol(uint8_t v);  /* MIDI bus volume 0..255 (255 = unity) */

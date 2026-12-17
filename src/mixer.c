@@ -366,8 +366,40 @@ static inline float softclip(float x)
     return x < 0 ? -y : y;
 }
 
+/* Color BASIC SOUND. One producer and the render thread share the mixer
+ * lock. The fixed rings include the current tone. No sample slots needed. */
+enum { TONE_VOICES=8, TONE_QUEUE=256 };
+typedef struct { uint8_t pitch, duration, volume, pan; } tone;
+typedef struct {
+    tone notes[TONE_QUEUE];
+    unsigned head, count, remainder;
+    uint32_t left, phase, step;
+} tone_voice;
+static tone_voice tones[TONE_VOICES];
+
+int mixer_sound(const uint8_t *d, unsigned len)
+{
+    if (!d) return 2;
+    if (len==1 && d[0]<=TONE_VOICES) {
+        plat_lock();
+        if (!d[0]) memset(tones,0,sizeof tones);
+        else memset(&tones[d[0]-1],0,sizeof tones[0]);
+        plat_unlock();
+        return 0;
+    }
+    if (len!=5 || !d[0] || !d[1] || !d[4] || d[4]>TONE_VOICES) return 2;
+    tone_voice *v=&tones[d[4]-1];
+    plat_lock();
+    if (v->count==TONE_QUEUE) { plat_unlock(); return 4; }
+    v->notes[(v->head+v->count)%TONE_QUEUE]=(tone){d[0],d[1],d[2],d[3]};
+    v->count++;
+    plat_unlock();
+    return 0;
+}
+
 void mixer_init(uint32_t rate)
 {
+    memset(tones,0,sizeof tones);
     memset(vc, 0, sizeof vc);
     memset(bus_explicit, 0, sizeof bus_explicit); default_mask = 1;
     if (!rate) rate = 44100;
@@ -479,6 +511,7 @@ static volatile uint32_t stop_gen;
 void mixer_stop_all(void)
 {
     plat_lock(); for (int i = 0; i < MIX_VOICES; i++) vc[i].active = 0;
+    memset(tones,0,sizeof tones);
     memset(sfx_hold, 0, sizeof sfx_hold); stop_gen++; plat_unlock();
 }
 uint32_t mixer_stop_gen(void) { return stop_gen; }
@@ -513,7 +546,8 @@ unsigned mixer_sfx_busy(int s, unsigned *loops)
     plat_lock();
     for (int i = 0; i < MIX_VOICES; i++)
         if (vc[i].active && (s < 0 || vc[i].sfxno == (unsigned)s)) { if (vc[i].loop) lp++; else once++; }
-    if (s < 0) { for (unsigned k = 0; k < MIX_MAX_SFX; k++) once += sfx_hold[k]; }
+    if (s < 0) { for (unsigned i=0;i<TONE_VOICES;i++) once += tones[i].count!=0;
+        for (unsigned k = 0; k < MIX_MAX_SFX; k++) once += sfx_hold[k]; }
     else if (s < MIX_MAX_SFX) once += sfx_hold[s];
     plat_unlock();
     if (loops) *loops = lp;
@@ -584,6 +618,45 @@ static void add_bus(unsigned o, const int32_t *src, uint32_t n)
         if (fl >= 0 && fl == fr) { acc[nc * k + fl] += (src[2 * k] + src[2 * k + 1]) / 2; continue; }
         if (fl >= 0) acc[nc * k + fl] += src[2 * k];
         if (fr >= 0) acc[nc * k + fr] += src[2 * k + 1];
+    }
+}
+
+/* Approximate the normal-speed NTSC ROM loop at A964. Four calls cost
+ * 23 cycles each plus INCA/BNE delays and a 7-cycle duration check.
+ * Use a zero-mean 0,+,0,- DAC cycle and carry fractional sample times. */
+static void render_tones(unsigned n, unsigned mask, int32_t sg, int32_t sbl, int32_t sbr)
+{
+    for (unsigned i=0;i<TONE_VOICES;i++) {
+        tone_voice *v=&tones[i];
+        unsigned k=0;
+        while (k<n && v->count) {
+            tone t=v->notes[v->head];
+            if (!v->left) {
+                unsigned cycles=99+20*(256-t.pitch);
+                v->step=(uint32_t)(4294967296.0*894886.25/(cycles*(double)mix_rate)+0.5);
+                v->phase=0;
+                uint64_t ticks=(uint64_t)t.duration*mix_rate+v->remainder;
+                v->left=(uint32_t)(ticks/15);
+                v->remainder=ticks%15;
+            }
+            unsigned m=v->left<n-k ? v->left : n-k;
+            int32_t l,r;
+            bal_gains(t.pan,&l,&r);
+            int32_t amp=(int32_t)v2g(t.volume)*sg/8;
+            l=(int32_t)((int64_t)amp*l*sbl>>16);
+            r=(int32_t)((int64_t)amp*r*sbr>>16);
+            for (unsigned j=0;j<m;j++,k++) {
+                unsigned quarter=v->phase>>30;
+                int sign=quarter==1 ? 1 : quarter==3 ? -1 : 0;
+                vtmp[2*k]=sign*l;
+                vtmp[2*k+1]=sign*r;
+                v->phase+=v->step;
+            }
+            v->left-=m;
+            if (!v->left) { v->head=(v->head+1)%TONE_QUEUE; v->count--; }
+        }
+        if (k) for (unsigned o=0;o<MIX_OUTS;o++)
+            if (mask & (1u<<o)) add_bus(o,vtmp,k);
     }
 }
 
@@ -665,6 +738,7 @@ static void render_block(int16_t *out, uint32_t n)
             }
         }
     }
+    render_tones(n,default_mask & pmask,sg,sbl,sbr);
     int nv = 0;
     for (int i = 0; i < MIX_VOICES; i++) nv += vc[i].active;
     plat_unlock();

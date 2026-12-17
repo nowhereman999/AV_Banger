@@ -1,3 +1,22 @@
+# AV_Banger V1.1.0
+
+[SOUND](BASIC.md#sound-from-color-basic) adds background CoCo-style tones.
+Try `PRINT #-2,"SOUND 89,15"` for one second. Eight tone voices have
+independent queues, volume and pan and can play alongside PLAY and SFX.
+
+Send `PRINT #-2,"PLAY T4O2L4CDEFGABO3C"` for a piano scale while BASIC
+continues. [PLAY](BASIC.md#play-from-color-basic) supports eight voices,
+General MIDI instruments, loops, synchronised starts, individual volume,
+pan and stop controls, and surround placement through live MIDI bus 3.
+Existing CoCo helpers work. The original BASIC PLAY keyword is unchanged.
+The standalone examples are [PLAYDEMO.BAS](../coco/basic/PLAYDEMO.BAS)
+and [SOUND.BAS](../coco/basic/SOUND.BAS).
+
+The fresh image and signed update use sequence 10 and display V1.1.0 on READY.
+The serial protocol stays at 1.4. Check CAPS3 masks
+`1000` for PLAY and `2000` for SOUND (hex).
+The six official mirror disks are unchanged. Both demos are separate source files.
+
 # AV_Banger V1.0.2
 
 Sequence 9 fixes a restart problem with the MosChip MCS7715 adapter.

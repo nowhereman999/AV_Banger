@@ -6,6 +6,7 @@
 #define MIX_MAX_SFX  256
 #define MIX_DEFAULT_OUT 0xFE /* omitted SFX output; follow hardware default */
 #define MIX_AUTO     0xFF
+int      mixer_sound(const uint8_t *data, unsigned len);
 void     mixer_init(uint32_t rate);
 int      mixer_set_sfx(unsigned idx, int16_t *data, uint32_t frames); /* takes ownership */
 unsigned mixer_sfx_count(void);

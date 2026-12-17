@@ -1,6 +1,70 @@
 # AV_Banger contributor and AI handoff
 
-Read this first. V1.0.2 uses sequence 9. V1.0.1 uses sequence 7. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+Read this first. V1.1.0 uses signed sequence 10. Reserve a higher sequence for the next update. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+
+## Release version policy
+
+Use `MAJOR.MINOR.PATCH` for every new release. Choose the highest applicable
+change since the last public release.
+
+- **Patch** for compatible bug and security fixes only, e.g. V1.1.0 → V1.1.1.
+- **Minor** for backward-compatible features, including new BASIC commands.
+  Reset patch to zero. PLAY and SOUND take V1.0.2 to V1.1.0.
+- **Major** for incompatible changes to supported programs or interfaces.
+  Reset minor and patch to zero, e.g. V1.1.0 → V2.0.0.
+
+The signed update sequence is a separate, strictly increasing counter.
+Never reuse a signed sequence for different content. Renaming an unsigned
+candidate keeps its planned number. Change the serial protocol version
+only when the protocol itself requires it. Use capability bits for optional
+commands.
+
+Set `VERSION` without the V prefix. Update the release notes, README,
+command reference and handoff. Both release paths use
+`tools/image/release_label.py` to generate `/usr/share/avbanger/RELEASE_VERSION.md`.
+Rebuild and package the renderer in the image and cumulative updater.
+Before publication verify the intended version on READY at lower right
+after a fresh install and an upgrade. Record simulated and physical
+checks separately. Keep the model and RAM at lower left.
+
+## V1.1.0 release (sequence 10)
+
+[SOUND](docs/BASIC.md#sound-from-color-basic) uses frame 37, CAPS3 2000
+(hex), and eight fixed queues in mixer.c. Preserve SOUNDS, SOUNDFONT
+and short 37. Run tools/test_mixer.py --ref v1.0.2, tools/test_basic.py,
+tools/test_fastprint3.py and test-play-audio.
+
+The Pi 4 passed the signed upgrade from sequence 9 and a fresh sequence 10
+install. Both paths passed the running binary and recovery checks. The
+CoCo 1 passed MIRROR, MIRTEST (PASS 100), PLAY and SOUND. On the fresh
+card, the player also tested plain BASIC, overlapping audio and automatic
+HDMI output. After 15 minutes idle, the mirrored cursor still flashed
+and typing and backspace worked without restarting MIRROR.
+
+On a Pi 3 development build, the CoCo 3 passed PLAY and SOUND with and
+without MIRROR and returned the correct date in the single clock query.
+The READY label was confirmed on both development systems. CoCo 2, Pi 5
+and physical surround playback were not tested for this release.
+
+Start with [PLAY](docs/BASIC.md#play-from-color-basic) and
+[PLAYDEMO.BAS](coco/basic/PLAYDEMO.BAS). Keep PLAY on a line of its own
+before alias expansion in avbmode.c. Detection can parse the line several
+times. Only dispatch changes state. Frame 36 is distinct from short 36
+(LCTICK). CAPS3 bit 1000 hex is for PLAY. Check play_score.h, play.c,
+midi.c and both the regular and fast paths in proto1.c. The clock is
+driven by rendered frames, never by UART traffic or wall-clock sleeps.
+
+Local checks passed for the parser and sequencer with sanitizers,
+both MIDI profiles using GeneralUser GS, virtual 7.1 rear and front
+routing through the mixer, BASIC and FASTPRINT, and the
+headless READY screen. Run `make test-play` and `make test-play-audio
+BANK=/path/to/bank.sf2` with the private FluidSynth prefix set. Audio
+testing writes stereo 44.1 kHz signed 16-bit PCM under build/.
+
+For each release, verify the new READY label on fresh and upgraded cards,
+run the standalone demos in plain BASIC and under MIRROR, test individual
+stop, concurrent SONG and SFX, placement, MIRTEST and idle recovery.
+Keep the public manifest pinned to the published release until publication.
 
 ## Follow a command through the system
 
@@ -71,7 +135,7 @@ For recipe tests use a clean pi-gen checkout at the revision in `deploy/image/pi
 
 ```sh
 python3 tools/image/test_prepare.py --pi-gen "$PI_GEN" --disks "$DISKS"
-python3 tools/image/prepare.py --pi-gen "$PI_GEN" --disks "$DISKS" --out build/pi-gen-v1 --version 20261215-v1.0.2
+python3 tools/image/prepare.py --pi-gen "$PI_GEN" --disks "$DISKS" --out build/pi-gen-v1 --version final
 ```
 
 Use a new output path for each run. This prepares a base recipe. A fresh pi-gen build still needs comparison with the packaged payload. Run `tools/image/build.sh` only on a dedicated Linux build host. See `tools/image/make_update.py --help` for cumulative inputs and `tools/image/verify_ext4_payload.py --help` for offline verification. A local Imager manifest embeds the file location. Generate a separate manifest with an HTTPS URL for a published release.

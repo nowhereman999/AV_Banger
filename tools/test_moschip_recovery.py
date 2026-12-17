@@ -86,8 +86,23 @@ def check(binary, mos, breaks):
             assert r.wait_speed(termios.B38400)
             assert ask(1) == version
             fast()
-            assert ask(0x33,4) == frame(0x33,0)
+            # A game can stop all audio without exiting. Only a valid
+            # LINK exit releases the port for the next Disk BASIC program.
+            stop = bytes.fromhex('05 00 0a')
+            r.w(stop + b'\0')
+            time.sleep(.25)
+            ping()
+            r.w(stop + bytes.fromhex('7e 01 33 04 c8'))
+            assert r.read(.3) == frame(0x33,0)
             assert r.wait_speed(termios.B38400)
+            r.w(b'\0')  # trailing unmarked BREAK from legacy wake routine
+            time.sleep(.35)
+            for _ in range(3):
+                r.w(b'\xff\0\0')
+                time.sleep(.004)
+            assert r.wait_log('link: BASIC 600')
+            r.w(b'ASIC MODE\r')
+            assert r.wait_log('link: BASIC MODE at 600')
             assert r.log().count("MCS7715 recovered") == 3
         except Exception:
             print(r.log()[-1400:])

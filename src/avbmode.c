@@ -1,6 +1,7 @@
 /* avbmode.c - AV_Banger 1.2/1.3 serial link modes: AUTO / DETECT / FAST / BASIC / DY (see avbmode.h).
  * GPL-2.0-or-later. */
 #include "avbmode.h"
+#include "play_score.h"
 #include "modem_rates.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +70,7 @@ static const char *const first_line_extra[] = {
     "PAIR", "KEY", "MOUSE", "REMOTE", "CLOCK", "DATE", "TIME",
     "PRINTER", "LP",
     "GET", "PUT", "PAINT", "DRAW", "PSET", "PRESET", "KILPIC", "IMAGES",
-    "SOUNDFONT", "SOUNDFONTS", "MIDI",
+    "SOUNDFONT", "SOUNDFONTS", "MIDI", "PLAY", "STOPPLAY", "SOUND", "STOPSOUND",
     "REBOOT", "POWEROFF",  /* subject to the separate power_loss bound */
 };
 static int is_sep(char c) { return c == ':' || c == ';' || c == ','; }
@@ -1066,6 +1067,52 @@ int avbtext_parse(const char *line, uint8_t *out, unsigned outmax, unsigned *nou
         r[n++] = c;
     }
     r[n] = 0;
+    /* SOUND pitch,duration[,volume[,pan[,voice]]] or STOP SOUND [voice].
+     * Reject partial fields and overflow before sending any bytes. */
+    if ((!strncmp(r,"SOUND",5) && !is_up(r[5])) || !strncmp(r,"STOPSOUND",9)) {
+        int stop = r[0]=='S' && r[1]=='T';
+        const char *p = r + (stop ? 9 : 5);
+        uint8_t args[5]={0,0,255,128,1};
+        unsigned fields=0;
+        *nout=0;
+        if (strlen(line)>AVBM_LINE_MAX) goto sound_bad;
+        if (!stop || *p) for (;;) {
+            unsigned v=0;
+            if (*p<'0' || *p>'9' || fields==(stop ? 1u : 5u)) goto sound_bad;
+            do {
+                v=10*v+(*p++-'0');
+                if (v>255) goto sound_bad;
+            } while (*p>='0' && *p<='9');
+            args[fields++]=(uint8_t)v;
+            if (!*p) break;
+            if (*p++!=',') goto sound_bad;
+        }
+        if (stop ? (fields && (!args[0] || args[0]>8)) :
+            (fields<2 || !args[0] || !args[1] || !args[4] || args[4]>8)) goto sound_bad;
+        int size=frame_out(out,outmax,0x37,args,stop ? 1 : 5);
+        if (size<0) goto sound_bad;
+        *nout=(unsigned)size;
+        return 1;
+sound_bad:
+        *flags=AVBT_BAD;
+        return 0;
+    }
+    /* PLAY owns its entire line. Semicolons separate notes and two-letter
+     * sequences such as "PA" must never expand into other BASIC commands. */
+    if (!strncmp(r,"PLAY",4) || !strncmp(r,"STOPPLAY",8)) {
+        if (!strncmp(r,"STOPPLAY",8)) memcpy(r,"PLAYSTOP",8);
+        play_command cmd;
+        play_score check={.settings=PLAY_DEFAULTS};
+        *nout=0;
+        if (strlen(line)>AVBM_LINE_MAX || !play_decode(r+4,&cmd) ||
+            (cmd.music && !play_parse(&check,cmd.music,NULL,0)) ||
+            frame_out(out,outmax,PLAY_FRAME,(const uint8_t *)r+4,n-4)<0) {
+            *flags=AVBT_BAD;
+            return 0;
+        }
+        *nout=n;
+        return 1;
+    }
     n = expand_aliases(r, n, s, sizeof s);
     unsigned i = 0;
     while (i < n) {

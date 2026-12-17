@@ -49,6 +49,21 @@ def check(lib):
  assert line(4,'MODEM')[0]==3
  r=line(5,'CLOCK');assert r[0]==0 and r[2]==0x1f and r[3]==16
  assert line(6,'CLS')[0]==0
+ before=lib.test_play_calls()
+ assert line(9,'PLAY 1,0,T4O2L4C;D;E')[0]==0
+ assert line(9,'PLAY 1,0,T4O2L4C;D;E')[0]==0 and lib.test_play_calls()==before+1
+ assert line(10,'PLAY C;Z')[0]==2 and lib.test_play_calls()==before+1
+ assert line(11,'PLAY XQ$;')[0]==2 and lib.test_play_calls()==before+2
+ assert line(12,'STOP PLAY 1')[0]==0
+ assert feed(lib,frame(0x36,b'CDE'))==b'' and lib.test_play_calls()==before+4
+ assert line(13,'SOUND 89,15')[0]==0
+ assert line(13,'SOUND 89,15')[0]==0 and lib.test_tone_calls()==1
+ assert line(14,'SOUND 0,1')[0]==2 and lib.test_tone_calls()==1
+ assert line(15,'SOUND 99,1')[0]==4
+ assert line(16,'STOP SOUND')[0]==0
+ assert feed(lib,frame(0x37,bytes([89,15,255,128,1])))==b'' and lib.test_tone_calls()==4
+ print('PASS SOUND dispatch, validation, full queue, stop and duplicate suppression')
+ print('PASS PLAY dispatch, failed phrase, rejection, STOP and duplicate suppression')
  before=lib.test_midi_bytes()
  for note in range(128):
   assert line(20+note,f'MIDI 144,{note},98:PALETTE 21,76,255,192')[0]==0,note

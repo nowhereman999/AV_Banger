@@ -1315,9 +1315,9 @@ def startup_same_line_tests():
     """9600 sample programs: poke and BASIC MODE on the same line, a CoCo title, a second BASIC MODE, AVBRX after that."""
     import glob, re
     d = os.path.join(ROOT, 'coco', 'basic')
-    # AVBHELLO uses 600. These MIRROR utilities use an already
+    # AVBHELLO, PLAYDEMO and SOUND use 600. These MIRROR utilities use an already
     # active serial link, so a 9600 POKE would break their calling convention.
-    skip = {'AVBHELLO.BAS', 'AVBMENU.BAS', 'HUD.BAS', 'AVBTYPE.BAS', 'PRISM.BAS', 'PAIR.BAS'}
+    skip = {'SOUND.BAS', 'PLAYDEMO.BAS', 'AVBHELLO.BAS', 'AVBMENU.BAS', 'HUD.BAS', 'AVBTYPE.BAS', 'PRISM.BAS', 'PAIR.BAS'}
     # Programs that needed the split fixed (and AVBMODEM, already correct)
     expect = sorted(p for p in os.listdir(d) if p.endswith('.BAS') and p not in skip)
     for name in expect:
@@ -1345,6 +1345,28 @@ def startup_same_line_tests():
             check(f'{name}: AVBRX poke loop (GOSUB 1000) is after the title and the second BASIC MODE',
                   first_title is not None and second_mode is not None and first_title <= second_mode < gosub,
                   f'title {first_title}, MODE {second_mode}, GOSUB {gosub}')
+    tones = open(os.path.join(d, 'SOUND.BAS')).read()
+    check('SOUND demo: printer speed, quit stops both', tones.startswith('10 PRINT #-2,"BASIC MODE"')
+          and 'POKE' not in tones and 'THEN GOSUB 500:END' in tones
+          and '500 PRINT #-2,"STOP SOUND"' in tones and '510 PRINT #-2,"STOP PLAY"' in tones)
+    for cmd in re.findall(r'PRINT #-2,"([^"]+)"',tones):
+        c, payload, flags = parse(cmd)
+        check('SOUND demo: '+cmd, c==1 and not flags and payload and payload[2]==(0x36 if 'PLAY' in cmd else 0x37)
+              if cmd!='BASIC MODE' else c==1)
+    demo = open(os.path.join(d, 'PLAYDEMO.BAS')).read()
+    check('PLAYDEMO: normal printer speed, no UART changes, explicit stop',
+          demo.startswith('10 PRINT #-2,"BASIC MODE"') and 'POKE' not in demo
+          and demo.strip().endswith('PRINT #-2,"STOP PLAY"'))
+    for cmd in ('PLAY T4O2L4CDEFGABO3C', 'PLAY LOOP 2,32,O1L2CGEC', 'STOP PLAY 2'):
+        c, payload, flags = parse(cmd)
+        check(cmd, c == 1 and not flags and payload == frame(0x36, cmd.replace(' ', '').replace('STOPPLAY','PLAYSTOP')[4:].encode()))
+    for cmd, args in [('SOUND 1,255',[1,255,255,128,1]),('sound 255, 1, 0,255,8',[255,1,0,255,8]),
+                      ('SOUND 90,15,120',[90,15,120,128,1]),('STOP SOUND',[0]),('STOP SOUND 3',[3])]:
+        c, payload, flags = parse(cmd)
+        check(cmd, c == 1 and not flags and payload == frame(0x37,bytes(args)))
+    for arg in ('','0,1','1,0','256,1','1,2,','1,-1','1,2,3,4,0','1,2,3,4,9','1,2,3,4,5,6','1,1:STOP'):
+        c, payload, flags = parse('SOUND '+arg)
+        check('reject SOUND '+arg, not payload and flags)
     # AVBHELLO is 600 baud: no 9600 poke, a single BASIC MODE is fine
     hello = open(os.path.join(d, 'AVBHELLO.BAS')).read()
     check('AVBHELLO stays 600 baud with a single BASIC MODE and no 9600 poke',

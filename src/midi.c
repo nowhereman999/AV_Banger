@@ -1,5 +1,6 @@
 /* midi.c - libfluidsynth GM synth embedded in the mixer + MIDI stream parser. */
 #include "midi.h"
+#include "play.h"
 #include "plat.h"
 #include "song.h"
 #include <string.h>
@@ -10,6 +11,7 @@
 void midi_in_reset(midi_in_t *m) { memset(m, 0, sizeof *m); }
 
 #ifdef NO_MIDI
+int midi_play(const uint8_t *d,unsigned n) { (void)d; (void)n; return 3; }
 int midi_init(const char *s, uint32_t r, int p) { (void)s; (void)r; (void)p; return -1; }
 void midi_shutdown(void) {}
 int midi_enabled(void) { return 0; }
@@ -166,6 +168,7 @@ int midi_bank_park(unsigned ms)
 {
     if (!enabled || legacy || !worker_running) return 0;
     atomic_store(&park_req, 1);
+    play_reset();
     uint32_t t0 = plat_ms();
     for (;;) {
         int r = atomic_load(&park_req);
@@ -210,6 +213,16 @@ static float song_equal_gain(float bus)
     unsigned v = 255; return bus * (float)v / 255.f * 32767.f;
 }
 
+int midi_play(const uint8_t *d,unsigned n)
+{
+    return enabled ? play_submit(d,n) : 3;
+}
+
+static void play_cal(unsigned status,unsigned a,unsigned b)
+{
+    vlc_live_engine_event(live,status,a,b);
+}
+
 static void cal_render_add(int32_t *acc, uint32_t n)
 {
     if (atomic_load(&audio_park) == 1) {                          /* bank switch: hand the engine back */
@@ -225,6 +238,7 @@ static void cal_render_add(int32_t *acc, uint32_t n)
     float g = song_equal_gain(vgain), pk = 0.0f;
     while (n) {
         uint32_t k = n > MB / 2 ? MB / 2 : n;
+        k = play_step(k,out_rate,play_cal);
         size_t got = vlc_live_engine_read(live, fl, k);   /* fl holds interleaved stereo */
         for (size_t i = 0; i < got; i++) {
             float l = fl[2 * i] * g, r = fl[2 * i + 1] * g;
@@ -287,11 +301,19 @@ static int legacy_init(uint32_t rate, int poly)
     return 0;
 }
 
+static void deliver(const uint8_t *b,unsigned n);
+static void play_legacy(unsigned status,unsigned a,unsigned b)
+{
+    const uint8_t msg[]={status,a,b};
+    deliver(msg,3);
+}
+
 static void legacy_render_add(int32_t *acc, uint32_t n)
 {
     float pk = 0.0f;
     while (n) {
         uint32_t k = n > MB ? MB : n;
+        if (atomic_load(&ready)) k=play_step(k,out_rate,play_legacy);
         memset(fl, 0, k * sizeof fl[0]); memset(fr, 0, k * sizeof fr[0]);
         fluid_synth_write_float(syn, (int)k, fl, 0, 1, fr, 0, 1);
         float g = vgain * 32767.0f;
@@ -354,6 +376,7 @@ int midi_init(const char *bank, uint32_t rate, int poly)
     fluid_set_log_function(FLUID_INFO, NULL, NULL);
     snprintf(sfpath, sizeof sfpath, "%s", bank);
     out_rate = rate;
+    play_reset();
     if (legacy) { if (legacy_init(rate, poly)) return -1; enabled = 1; return 0; }
     atomic_store(&worker_quit, 0);
     if (pthread_create(&worker_id, NULL, live_worker, NULL)) { plat_log("midi: worker creation failed"); return -1; }
@@ -413,6 +436,7 @@ static void deliver_sysex(const uint8_t *b, unsigned n)   /* b excludes F0/F7 */
 void midi_panic(void)
 {
     if (!enabled) return;
+    play_reset();
     if (!legacy) { if (!post((uint32_t)MSG_PANIC << 24)) atomic_store(&panic_overflow, 1); return; }
     if (!syn) return;
     for (int c = 0; c < 16; c++) { fluid_synth_all_sounds_off(syn, c); fluid_synth_cc(syn, c, 121, 0); }
@@ -423,6 +447,7 @@ void midi_panic(void)
 void midi_gm_reset(void)
 {
     if (!enabled) return;
+    play_reset();
     if (!legacy) { if (!post((uint32_t)MSG_RESET << 24)) atomic_store(&panic_overflow, 1); return; }
     if (syn) legacy_gm_reset();
 }

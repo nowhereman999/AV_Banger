@@ -1,15 +1,15 @@
 {
   "os_list": [
     {
-      "name": "AV_Banger V1.0.2",
+      "name": "AV_Banger V1.1.0",
       "description": "Lean Raspberry Pi HDMI graphics and audio companion for Tandy Color Computer (exFAT media drive).",
-      "url": "https://github.com/nowhereman999/AV_Banger/releases/download/v1.0.2/AV_Banger-V1.0.2.img.xz",
+      "url": "https://github.com/nowhereman999/AV_Banger/releases/download/v1.1.0/AV_Banger-V1.1.0.img.xz",
       "icon": "",
       "release_date": "2026-12-16",
       "extract_size": 2936012800,
-      "extract_sha256": "65bd70d462b1335b148805e344a635a74ae3786687419260f95f9a261e808f25",
-      "image_download_size": 660171812,
-      "image_download_sha256": "39271a40b1192be8ff338dc7768459daadb721ce63e196fb734bd04d9a9841ce",
+      "extract_sha256": "9e8cf9993856ac3a0e6f00c4e1f0a8612aa7292a643af01d875bce66500aa949",
+      "image_download_size": 660183136,
+      "image_download_sha256": "51f5c75f4771dad0d8ac514eae262e96b3c712bc399ab35b465c56e75ed4b947",
       "devices": [
         "pi3-64bit",
         "pi4-64bit",

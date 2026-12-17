@@ -336,6 +336,13 @@ MosChip kernel USB-stall caveat above.
 
 ### CoCo 3 restart during a 115200 session
 
+On a normal quit, drain queued commands and send `7E 01 33 04 C8` at
+115200 before restoring the CPU clock. The Pi replies `7E 01 33 00 CC`
+at that speed, then resumes AUTO at 38400 with READY pulses for BASIC.
+If reading the reply, use a bounded wait. A client that resets immediately
+can finish transmitting the frame and allow the Pi to switch before
+sending any new commands. STOPALL controls audio independently.
+
 A CoCo restarted on its own starts negotiating at 38400. On a MosChip
 MCS7715 (9710:7715), a line BREAK can reach Linux as a single ordinary
 zero. The next VERSION request then arrives at the wrong receive speed.

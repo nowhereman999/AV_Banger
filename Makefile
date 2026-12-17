@@ -94,7 +94,7 @@ build/src/livechip.o: src/livechip.cpp src/soundchip.h src/livechip.h Makefile
 	$(CXX) $(CXXFLAGS) -DHAVE_CXX17 -DreSIDfp=avbReSIDfp -DreSID=avbReSID -Isrc -Isrc/vendor/residfp -c -o $@ $<
 V1 = src/video_link.c src/vproto.c src/proto1.c src/events.c src/avbmode.c src/dy.c src/store.c src/say.c src/joy_linux.c src/modem.c src/pair.c src/sfxlib.c src/hidin.c src/lpvii.c src/printer.c src/pic.c src/medialist.c
 
-SYNTH = src/midi.c src/song.c src/vlc_song_engine.c src/midi_schedule.c src/sfbank.c
+SYNTH = src/play.c src/midi.c src/song.c src/vlc_song_engine.c src/midi_schedule.c src/sfbank.c
 CORE = src/mixer.c src/music.c src/protocol.c src/protocol_build.c src/wav.c src/resample.c src/chmap.c src/mp3_impl.c src/ogg_impl.c src/flac_impl.c src/aac.c $(SYNTH) $(V1)
 PLAT = src/main_linux.c src/plat_linux.c src/alsa_out.c src/uart_linux.c src/outputs_linux.c
 
@@ -190,3 +190,14 @@ test-minimap:
 	@mkdir -p build
 	$(CC) $(CFLAGS) -I. $(shell $(PKG_CONFIG) --cflags sdl2 libpng) $(filter-out avbvideo/main.c,$(wildcard avbvideo/*.c)) src/vproto.c src/pic.c tools/test_overview_markers.c -o build/test-minimap $(shell $(PKG_CONFIG) --libs sdl2 libpng) -lm
 	./build/test-minimap
+
+.PHONY: test-play test-play-audio
+test-play:
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc -o build/test-play tools/test_play.c src/avbmode.c src/play.c -lm
+	build/test-play
+
+test-play-audio: check-fluid
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc -DPLAY_AUDIO $(FLUID_CFLAGS) -o build/test-play-audio tools/test_play.c src/avbmode.c src/plat_linux.c src/mixer.c src/wav.c src/resample.c src/chmap.c src/events.c $(SYNTH) $(LDFLAGS) $(FLUID_RPATH) $(FLUID_LIBS) -lm
+	build/test-play-audio "$(BANK)" build/play.pcm

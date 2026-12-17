@@ -1,6 +1,6 @@
-# AV_Banger from BASIC (1.2 / 1.3)
+# AV_Banger from BASIC
 
-AV_Banger 1.2 understands plain text from Color BASIC. You don't need any machine code: print a
+AV_Banger understands plain text from Color BASIC. You don't need any machine code: print a
 line to the printer port with `PRINT #-2` and the Pi plays it. Machine-code programs (CoCoWar and
 anything built with `coco/avbdrv1.asm`) keep working unchanged.
 
@@ -10,6 +10,8 @@ anything built with `coco/avbdrv1.asm`) keep working unchanged.
 ```
 
 That's a complete program. It uses BASIC's normal printer speed (600 baud), so no POKEs are needed.
+
+For background tunes and a duet, see [PLAY from Color BASIC](#play-from-color-basic).
 
 ## Pick a speed
 
@@ -29,11 +31,12 @@ so that `LLIST` still works on a real printer.
 ## Commands
 
 Write the words in upper or lower case, with or without spaces. Put several commands on one line
-by separating them with `:` `;` or `,`.
+by separating them with `:` `;` or `,`. Give PLAY its own line.
 
 | Command | Short form | What it does |
 |---|---|---|
 | `BASIC MODE` | | optional hello; makes it sure the Pi listens to BASIC (use it as the first line) |
+| `PLAY score` | | [Background music](#play-from-color-basic) on live MIDI bus 3, eight voices |
 | `SONG n` | `M n` | play song n (0-255) once |
 | `LOOP n` | `L n` | play song n over and over |
 | `SFX n` | `S n` | play sound effect n (0-255) |
@@ -95,6 +98,149 @@ Examples: `PRINT #-2,"S5"`, `PRINT #-2,"S5:S7"`, `PRINT #-2,"VOL 10:LOOP 97"`,
 
 A word the Pi doesn't understand is skipped up to the next `:`, and the rest of the line still runs.
 Lines longer than 96 characters are ignored.
+
+## SOUND from Color BASIC
+
+On the standalone PLAYDEMO.DSK run `RUN"PLAYDEMO"` for piano and bass,
+then Q and `RUN"SOUND"` for tones. Press 1 for three rising notes, 2
+for overlapping left and right tones or 3 for a bass loop with a lead
+tone. Press S during the first four seconds of test 3 to silence the
+lead while the bass continues. Q stops both and exits.
+
+V1.1.0 accepts `PRINT #-2,"SOUND pitch,duration"`. The CoCo's own
+`SOUND` keyword still uses its local audio. This version sends tones to
+the Pi and BASIC continues immediately. Try this on the normal printer link.
+
+```basic
+10 PRINT #-2,"BASIC MODE"
+20 PRINT #-2,"SOUND 89,15"
+30 PRINT #-2,"SOUND 125,15"
+40 PRINT #-2,"SOUND 147,15"
+50 PRINT "THE COCO IS FREE"
+```
+
+Both numbers range from 1 to 255. Higher pitches give higher notes.
+Duration 15 is one second. The stepped waveform and pitch approximate
+the normal-speed NTSC [Color BASIC ROM](https://techheap.packetizer.com/computers/coco/unravelled_series/color-basic-unravelled.pdf#page=42)
+at A94B–A98F, without interrupt jitter or changes from CPU speed POKEs.
+Pitch 89 gives about 260 Hz. The pitch value is neither hertz nor a MIDI key.
+
+Optional fields are `SOUND pitch,duration,volume,pan,voice` in that order.
+Volume is 0–255 (default 255), pan is 0 left through 128 centre to 255 right,
+and voice is 1–8 (default 1). Each voice queues up to 256 tones including
+the current one. A full queue rejects the next tone. Use one command per
+line. With BASIC variables use `PRINT #-2,"SOUND ";P;",";D`.
+
+```basic
+10 PRINT #-2,"BASIC MODE"
+20 PRINT #-2,"SOUND 89,60,160,0,1"
+30 PRINT #-2,"SOUND 147,60,160,255,2"
+```
+
+These parts overlap as soon as each command arrives. `STOP SOUND 2` clears
+the second voice and `STOP SOUND` clears all tones, leaving PLAY music
+alone. Tones follow the default output and SFX bus volume and balance
+(bus 6). They share `STOP SFX` and the unnumbered `WAIT SFX` with effects
+but use none of the 16 sample slots. They need no sound bank.
+
+## PLAY from Color BASIC
+
+V1.1.0 adds background music using Extended Color BASIC notation. Send the
+score through the printer port. A plain `PLAY "CDE"` still uses the CoCo's
+own sound hardware. Here is a rising piano scale from middle C.
+
+```basic
+10 PRINT #-2,"BASIC MODE"
+20 PRINT #-2,"STOP PLAY"
+30 PRINT #-2,"PLAY T4O2L4CDEFGABO3C"
+40 PRINT "THE COCO IS FREE"
+```
+
+The Pi plays the notes while BASIC continues. Unlike the ROM command,
+the next BASIC line runs immediately. More notes on the same voice queue
+behind the previous ones. Settings persist on each voice across lines.
+Use one PLAY command per PRINT line, up to 96 printable characters
+including the keyword. Spaces and case are ignored. Semicolons inside
+the string separate music instructions. Use a semicolon **outside** the
+quotes to send a BASIC variable, as in `PRINT #-2,"PLAY ";A$`.
+
+### Writing a tune
+
+| Score | Meaning |
+|---|---|
+| `C D E F G A B` | Notes in ascending order. Add `#` or `+` for sharp, `-` for flat. Use C for B sharp and B for C flat. |
+| `1` through `12`, or `N1` through `N12` | Chromatic notes from C through B. Separate adjacent numbers, e.g. `1;3;5`. |
+| `O1` to `O5` | Octave. Default `O2` has middle C (MIDI 60). Use `O3C` after `O2B` for the next C. |
+| `L1` to `L255` | Duration denominator. Default `L4` is a quarter note. Each dot after the number adds half the base length. `L4.` lasts three eighths. |
+| `P1` to `P255` | Rest for that denominator. `P4P8` rests for three eighths without changing L. |
+| `T1` to `T255` | Tempo multiplier, default 2. Larger is faster. This is not beats per minute. |
+| `V0` to `V31` | Note velocity, default 15. Zero uses the note's time silently. |
+| `+`, `-`, `>`, `<` after O, L, T or V | Add one, subtract one, double or halve the setting. `O+CEG` goes up one octave. `T>` doubles the tempo. |
+
+The scheduler follows the NTSC ROM timer. Every 1/60 second subtract
+tempo × denominator from 255 until the timer reaches zero or below.
+A dot adds half of 255 before rounding the timer down. At T2, L4 lasts
+32 ticks. The synth uses equal-tempered pitches and the selected bank's
+attack and release. It does not reproduce the original DAC waveform.
+
+### A duet
+
+```basic
+10 PRINT #-2,"BASIC MODE"
+20 PRINT #-2,"STOP PLAY"
+30 PRINT #-2,"PLAY HOLD"
+40 A$="T4O2L4CDEFGABO3C"
+50 B$="T4O1L2CGEC"
+60 PRINT #-2,"PLAY LOOP 1,0,";A$
+70 PRINT #-2,"PLAY LOOP 2,32,";B$
+80 PRINT #-2,"PLAY GO"
+90 PRINT "PRESS ANY KEY TO STOP"
+100 IF INKEY$="" THEN 100
+110 PRINT #-2,"STOP PLAY"
+```
+
+See [PLAYDEMO.BAS](../coco/basic/PLAYDEMO.BAS) for keyboard controls.
+This example is in the source tree. No new mirror disk is required.
+
+| Command inside PRINT #-2 | Effect |
+|---|---|
+| `PLAY score` | Voice 1, initially piano. |
+| `PLAY voice,program,score` | Choose voice 1–8 and General MIDI program 0–127. Piano is 0, acoustic bass 32 and violin 40. |
+| `PLAY LOOP voice,program,score` | Replace the voice with a repeating phrase. A new nonempty tune replaces the loop. `PLAY LOOP score` uses voice 1. |
+| `PLAY HOLD` and `PLAY GO` | Hold back new note starts, then release all queued parts together. An already sounding note finishes normally. |
+| `PLAY VOL 2,180` | Set voice 2's live level, 0–255. |
+| `PLAY PAN 1,64` | Pan voice 1 from left (0) through centre (128) to right (255). |
+| `BUSROOM 3,180` | Place the whole live MIDI bus behind you on a compatible surround output. `BUSFRONT 3` restores the front pair. |
+| `STOP PLAY 2` | Release voice 2 and clear its queue and settings. Other voices continue. |
+| `STOP PLAY` | Release every PLAY voice, reset voice settings and cancel HOLD. `PLAY STOP` also works. Plain `STOP` stops all audio. |
+
+PLAY shares live MIDI bus 3, including its sound bank, route and surround
+position. Songs use a separate synth. If mixing raw MIDI with PLAY, keep
+raw messages on MIDI channels 1–7 or drums on 10. PLAY voices use channels
+8, 9 and 11–16 (one-based). A synth reset, panic or bank change clears
+the music and definitions. With live MIDI disabled PLAY is unavailable.
+
+### Reusing a phrase or numeric variable
+
+The Pi cannot read the CoCo's variables directly. Send their values first
+for existing scores containing `XA$;` or `=N;`. Resend a definition when
+its value changes. End each reference with a semicolon.
+
+```basic
+10 PRINT #-2,"BASIC MODE"
+20 A$="CEG":N=4
+30 PRINT #-2,"PLAY DEF A$,";A$
+40 PRINT #-2,"PLAY LET N,";N
+50 PRINT #-2,"PLAY O2T=N;L8XA$;O+XA$;"
+```
+
+Names have a letter and an optional second letter or digit. There are
+26 string and 26 numeric slots (0–255). Definitions survive STOP PLAY.
+A voice can queue 256 notes and rests plus the current note. Split long
+tunes across lines. Each submission allows eight nested phrase calls
+and 1,024 score instructions including separators. Overflow, missing
+references and invalid scores leave the prior music intact. The fast
+helper reports a command error. Plain printer mode has no error reply.
 
 ## Scalable text on graphics screens
 
@@ -1379,8 +1525,10 @@ program such as COCOWAR switch the link to 115200. Start it with `Environment=AV
 * After the `2C` reply the Pi switches to 115200 and waits up to 500 ms for the confirm frame
   `7E 02 2D tt ~tt D2` (COCOWAR waits about 73 ms). With no confirm it goes back to AUTO at 38400.
 * At 115200 the bytes go straight to the protocol, as with `-A off`: no READY pulses, and stop-all
-  or idle time do not change the speed. A BREAK (COCOWAR sends one when it stops) or a framing
-  error brings the link back to AUTO at 38400, where BASIC works again.
+  or idle time do not change the speed. Before returning to Disk BASIC, send the
+  [fast-link exit](SERIAL.md#coco-3-restart-during-a-115200-session) at 115200.
+  A correctly reported BREAK also restores AUTO at 38400, but some USB adapters
+  report a BREAK as an ordinary zero. BASIC can then wait indefinitely for READY.
 * Without `AVB_LINK115200=1`, 1.4 behaves as before: the request is ignored and the CoCo stays at 38400.
 
 * **REV-16, for a CoCo 3 machine-code program such as CoCoWar:** do not just switch the CoCo port to 115200 at start. The Pi always boots at **38400** (`-b 38400`); 115200 is negotiated afterwards and only while the link is AUTO or FAST at 38400. The live unit already has `AVB_LINK115200=1` (journal: `negotiated 115200 enabled from AUTO/FAST 38400`); no further Pi flag is needed, and the daemon must not be started with `-b 115200`. At startup the program should: (1) send the hello/wake (about 60 ms of BREAK, `AVB_HELLO` in a driver built with `AVB_WAKE=1`) so the Pi leaves any sticky BASIC session and locks FAST at 38400 — this works after both 600 and 9600; (2) then, still at 38400, send the 115200 request (`7E 06 2C 01 C2 00 02 17 tt`), wait for the `2C` reply, switch the CoCo port to 115200, and send the confirm (`7E 02 2D tt ~tt D2`) within 500 ms (CoCoWar waits about 73 ms). Setting the CoCo port to 115200 first, without the hello and the handshake, talks past a Pi that is still at 38400 or at the previous BASIC speed. A BREAK on exit (which CoCoWar already sends) returns the Pi to AUTO at 38400 so BASIC works again. 

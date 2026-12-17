@@ -236,6 +236,10 @@ extern "C" {
 /* Optional fast PRINT #-2 transport. 2C/2D retain their existing meanings. */
 #define F1_FASTPRINT  0x33
 #define F1_MOVIE      0x35  /* sub: 0 play, 1 stop, 2 pause, 3 resume, 4 seek, 5 skip, 6 vol, 7 speed, 8 stat */
+#define F1_PLAY       0x36  /* compact PLAY body, no standalone reply */
+#define F1_SOUND      0x37
+#define CAPS3_SOUND   0x2000
+#define CAPS3_PLAY    0x1000
 #define CAPS3_FASTPRINT 0x0400
 #define CAPS3_MINIMAP   0x0800 /* video 41 E2/E3 and bank minimap */
 #define FP_LINE_MAX 96
