@@ -132,9 +132,10 @@ READY pulse, came through the PL2303 as a single BREAK, which the GPIO rule took
 **The lossy-break rules** (on for every port except the GPIO UART; `link: break reports lossy` in the
 journal; `AVB_SERIAL_BREAKS=exact|lossy` overrides):
 
-* A lone BREAK/framing error that starts within 50 ms of a READY pulse is a BASIC character (BASIC only
-  sends after READY) → BASIC 600, *tentatively*: if binary bytes or more garbage follow instead of a
-  text line, it was an ML program after all → FAST.
+* A single BREAK or isolated zero within 50 ms of READY can be either the first
+  BASIC character or a machine-code wake signal. The Pi tries 600 baud for
+  50 ms. If no further byte arrives, it restores 38,400 before the driver's
+  first query. A confirmed BASIC session keeps its selected speed.
 * A lone event not lined up with a pulse waits 70 ms of quiet (not 30) before it counts as the hello.
 * **BASIC answers on a USB adapter (REV-12):** an answer is `FF` + frame, sent 20 ms after the line, then BREAK (READY) goes back on.
   A USB adapter starts sending late and takes long answers (the 37-byte `HS i` reply) as two 32-byte writes, so BREAK now waits

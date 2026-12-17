@@ -6,12 +6,19 @@ TX differs from gen_bb.py: every edge writes  (DAC shadow & $FC) | bit<<1  to $F
 so the 6-bit DAC keeps its level while a byte is sent."""
 def pad(n, ind='        '):
     assert n >= 2 or n == 0, n
-    out = []; k, r = divmod(n, 5)
-    if r == 1: k -= 1; out += ['brn    *            ; 3', 'brn    *            ; 3']
-    elif r == 2: out += ['nop                 ; 2']
-    elif r == 3: out += ['brn    *            ; 3']
-    elif r == 4: out += ['nop                 ; 2', 'nop                 ; 2']
-    out = ['lbrn   *            ; 5'] * k + out
+    # Shortest 6809 encoding for each exact delay. Tie-break on instruction count.
+    # PSHS #0 (PenguinOfEvil and DarrenA), LEAU ,U++ (DarrenA).
+    ops = {8:'exg    a,a', 7:'leau   ,u++', 6:'tfr    a,a', 5:'pshs   #0',
+           4:'leau   ,u', 3:'brn    *', 2:'nop'}
+    best = {0:(0,0,[])}
+    for total in range(2,n+1):
+        choices = []
+        for cycles in ops:
+            if total-cycles in best:
+                size,count,seq = best[total-cycles]
+                choices.append((size+(1 if cycles==2 else 2),count+1,[cycles]+seq))
+        best[total] = min(choices, key=lambda x:x[:2])
+    out = [f'{ops[c]:20}; {c}' for c in best[n][2]]
     return '\n'.join(ind + o for o in out) + f'\n{ind}; ---- pad {n} cycles\n' if out else ''
 CPB = {0: 894886 / 38400, 1: 1789772 / 38400}
 def sched(cpb, offset=0.0, n=9):
@@ -75,4 +82,7 @@ print('; ======== 1.79 MHz (CoCo 3 POKE 65497,0): 46.61 cycles/bit ========')
 print('AVBTXBITS macro'); print(tx(1)); print('        endm')
 print('AVBRXBITS macro'); print(rx(1)); print('        endm')
 print('        endc')
-print(open('avbdrv1_body.inc').read().rstrip())
+body = open('avbdrv1_body.inc').read().rstrip()
+for hold in (47,94):
+    body = body.replace(f'        @PAD{hold}', pad(hold).rstrip())
+print(body)

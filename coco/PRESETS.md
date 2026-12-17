@@ -2,9 +2,8 @@
 
 **Optional since driver 1.1:** assemble with `AVB_PRESETS=1` (`lwasm -DAVB_PRESETS=1 ...`, or
 `AVB_PRESETS equ 1` before `include avbdrv1.asm`). It adds 197 bytes in total (190 of code and tables,
-7 of variables; FAST=0 standalone driver 1881 -> 2078 bytes, FAST=1 2208 -> 2405). Without it, `AVB_LCPRESET`,
-`AVBPRESET` and the `AVB_P_*` / `AVB_T_*` equates do not exist and the driver is byte-for-byte the
-1.0 driver. You can always attach the same chips by hand with `AVB_FRAME` (frame 23 `LCCLOCK`)
+7 of variables; FAST=0 standalone driver 1827 -> 2024 bytes, FAST=1 1905 -> 2102). Without it, `AVB_LCPRESET`,
+`AVBPRESET` and the `AVB_P_*` / `AVB_T_*` equates are omitted. You can always attach the same chips by hand with `AVB_FRAME` (frame 23 `LCCLOCK`)
 and `AVB_LCVOL`.
 
 AV_Banger can stand in for the CoCo's add-on sound boards. It does this with the live-chip

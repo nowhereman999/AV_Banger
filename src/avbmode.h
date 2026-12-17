@@ -104,7 +104,7 @@ typedef struct {
     int weak;                           /* breaks/framing errors may be lost, late or unflagged */
     int det_sync;                       /* DETECT: its first event came right after a READY pulse */
     int det_sync_ms;                    /* ... this many ms after it (-1 = no pulse before) */
-    int tentative;                      /* BASIC entered from one lone event: no good line yet */
+    int tentative;                      /* 1 waits for next byte, 2 received traffic, 0 settled */
     uint32_t n_sync_basic;
     uint32_t ready_t; int ready_ok;     /* time of the last real READY pulse in this AUTO spell */
     int listen_baud;                    /* after a BASIC session: listen at its speed around each READY pulse */
@@ -168,6 +168,7 @@ void     avbmode_touch(avbmode_t *m, uint32_t now);   /* 1.4: count idle from no
  *   - a lone BREAK (or zero bytes) within AVBM_SYNC_MS of a READY pulse is a BASIC character (BASIC
  *     only sends right after READY; the machine-code hello is not tied to the pulses);
  *   - a lone BREAK elsewhere is the ML hello only after AVBM_HELLO_Q_MS of quiet;
+ *   - a tentative 600 selection with no follow-up byte in 50 ms returns to FAST;
  *   - BASIC entered from one lone event that then sees garbage before any good line goes to FAST
  *     (it was an ML program's hello after all);
  *   - the first line may be restored with several lost letters (unique keyword prefix);

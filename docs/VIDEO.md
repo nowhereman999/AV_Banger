@@ -201,8 +201,7 @@ for text are character cells. Drawing coordinates are signed logical pixels.
 | `TINT r,g,b,a` / `TINT OFF` | Blend the whole screen towards colour r,g,b (0-255) by a/255 (`40 0B r g b a`); `TINT OFF` = `40 0B 00 00 00 00`. Needs CAPS2 `0400` (new length). MODE and VRESET clear FADE and TINT; so does a BASIC `RESET` line (it implies VRESET), and a new BASIC session clears FADE and TINT. |
 
 Define `AVB_VIDEO=1` before including `avbdrv1.asm`. At ORG $0010 the normal
-driver grows from 1881 to 2033 bytes. The existing audio-only build remains
-byte-identical. These are the machine-code entry points:
+driver grows from 1827 to 1979 bytes. These are the machine-code entry points:
 
 | Call | Arguments or result |
 |---|---|

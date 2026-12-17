@@ -1,3 +1,20 @@
+# AV_Banger V1.2.0
+
+After updating the Pi, copy the matching disk from the AVBanger share’s disks folder to your CoCo storage while the disk is unmounted. Save any customized copy under a different name first. All six official disks have changed.
+
+The [6809 driver](../coco/BUFFERS.md) adds counted and inline transmission,
+optional assembler macros and a transmit-only build. The standard receiver
+finishes on a complete frame. Existing applications must be reassembled
+to use the new driver. The Pi wire protocol stays at 1.4.
+
+The CoCo 3 MIRROR helper allows time for the USB adapter to change speed.
+The Pi filters stray sound commands during MIRROR restarts and restores
+38,400 baud after a silent USB wake signal that resembles 600-baud BASIC.
+If the Pi restarts while the CoCo 3 is still running, run `RUN"AVBMIR3"`
+again. The loader can now release its own stale printer hook and reconnect
+when the old link fails to acknowledge shutdown. If another program has
+changed the hook, the loader stops and displays `CHECK PRINTER HOOK`.
+
 # AV_Banger V1.1.0
 
 [SOUND](BASIC.md#sound-from-color-basic) adds background CoCo-style tones.

@@ -36,9 +36,9 @@ def main():
                             f'--list={lst}', w], check=True)
             L = lines(lst)
             tx = gaps(L, 'stb    >$FF20       ; 5  start bit', 'stb>$FF20', 'leas   1,s')
-            rx = gaps(L, 'lbra   @end', 'lda>$FF22', 'stb    ,x+')
-            beq = [c for c, t in L if t.startswith('beq    @got')][0]   # the taken branch out of the poll loop
-            poll = [c for c, t in L if t.startswith('bita   >$FF22')][0]
+            rx = gaps(L, 'lbra   avb_rx_end' if fast else 'bra    avb_rx_poll', 'lda>$FF22', 'stb    ,x+')
+            beq = [c for c, t in L if t.startswith('beq    avb_rx_got')][0]   # the taken branch out of the poll loop
+            poll = [c for c, t in L if 'bita   >$FF22' in t][0]
             k = [i for i, (c, t) in enumerate(L) if t.startswith('decb                ; ... and 13')][0]
             extra = L[k][0] + L[k + 1][0]                                # decb + bne after every 4th poll
             print(f'FAST={fast} build, {name}: TX edge gaps {tx} (sum {sum(tx)} for 9 bit times)')

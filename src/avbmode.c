@@ -2150,6 +2150,7 @@ static void on_event(avbmode_t *m, uint8_t d, int kind)
         if (proto(m, &d, 1) & AVBM_PROTO_STOPALL) enter_auto(m, "stop-all");
         break;
     case AVBM_BASIC:
+        if (m->tentative == 1) m->tentative = 2;  /* received follow-up traffic */
         if (m->weak && !kind && !d) kind = 2;            /* USB: BASIC text has no NUL: a BREAK whose flag got lost */
         if (kind && m->lis_try) { listen_basic_off(m, "framing error before the first line: other speed"); break; }
         if (kind) {
@@ -2306,6 +2307,15 @@ unsigned avbmode_tick(avbmode_t *m, uint32_t now)
         if (m->fast_idle_ms && since(m, m->last_rx) >= (int)m->fast_idle_ms) enter_auto(m, "idle");
         return 50;
     case AVBM_BASIC:
+        /* A single READY-adjacent USB BREAK is ambiguous. Releasing READY
+         * gives real 600 baud text time to send the next character (17 ms).
+         * A silent ML HELLO needs 38400 restored before its first query. */
+        if (m->tentative == 1) {
+            if (since(m, m->mode_t) < 50) return 2;
+            m->n_hello++;
+            enter_fast(m, "silent USB HELLO after READY");
+            return 2;
+        }
         if (m->det_t0 && (since(m, m->det_last) >= Q_MS || since(m, m->det_t0) >= DET_MAX_MS)) classify_basic(m);
         if (m->mode == AVBM_BASIC && m->sw_bad && since(m, m->last_rx) >= 30) { m->sw_bad = 0; m->nline = 0; m->line_bad = 0; }
         if (m->mode == AVBM_BASIC && m->lis_try && since(m, m->last_rx) >= AVBM_PROBE_MS * 8) listen_basic_off(m, "line did not finish: other speed");

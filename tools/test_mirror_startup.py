@@ -8,7 +8,7 @@ r=Path(__file__).resolve().parents[1]
 s=(r/'src/proto1.c').read_text()
 parser=s[s.index('void proto1_feed('):]
 s=(r/'src/main_linux.c').read_text()
-uart=s[s.index('static void rate_reset('):s.index('/* 1.4: break/framing-error')]
+uart=s[s.index('static void rate_reset('):s.index('/* MCS7715 can deliver')]
 pre=r'''#define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
 #include <string.h>
@@ -21,7 +21,7 @@ enum { T_SYNC, T_LEN, T_CMD, T_DATA, T_SUM, T_ARGS, T_BODY, T_MMODE };
 #define TIMEOUT_MS 200
 typedef struct { proto1_t p1; } link_t;
 static int rate_high,rate_token,rate_exit_pending,rate_mirror,uart_fd,cmd_mx;
-static unsigned tty_mark,confirm_used,now,baud,sfx,frames,shorts;
+static unsigned mirror_probe,tty_mark,confirm_used,now,baud,sfx,frames,shorts;
 static uint32_t confirm_start;
 static int pthread_mutex_lock(int *m){(void)m;return 0;}
 static int pthread_mutex_unlock(int *m){(void)m;return 0;}
@@ -39,13 +39,13 @@ static unsigned short_need(uint8_t b){return b==1?1:0;}
 static unsigned exec_short(proto1_t*p,uint8_t b,const uint8_t*a){(void)p;(void)a;shorts++;if(b==1)sfx++;return 0;}
 static void body_byte(proto1_t*p,uint8_t b){(void)p;(void)b;}
 static void avbv_send(uint32_t t,unsigned c,const uint8_t*d,unsigned n){(void)t;(void)c;(void)d;(void)n;}
-static void dispatch(proto1_t*p,uint8_t c,const uint8_t*d,unsigned n){(void)p;frames++;if(c==0x81&&n==1)sfx++;if(c==0x33&&n==1&&d[0]==7)rate_exit_pending=1;}
+static void dispatch(proto1_t*p,uint8_t c,const uint8_t*d,unsigned n){(void)p;frames++;if(c==0x81&&n==1)sfx++;if(c==0x33&&n==1&&(d[0]==7||d[0]==4))rate_exit_pending=1;}
 static void feed(link_t*p,const uint8_t*b,unsigned n){while(n--)proto1_feed(&p->p1,*b++,now);}
 '''
 post=r'''
 static void raw(link_t*p,const uint8_t*b,unsigned n){while(n-- && rate_high){uint8_t v=*b++;rate_byte(p,v);if(v==255)rate_byte(p,255);}}
 static void packet(link_t*p,unsigned cmd,const uint8_t*d,unsigned n){uint8_t b[260],sum=n+cmd;b[0]=126;b[1]=n;b[2]=cmd;for(unsigned i=0;i<n;i++){b[3+i]=d[i];sum+=d[i];}b[3+n]=-sum;raw(p,b,n+4);}
-static void start(link_t*p,int rate){memset(p,0,sizeof *p);rate_high=rate;rate_token=rate_mirror=rate_exit_pending=tty_mark=0;sfx=frames=shorts=0;now=1000;}
+static void start(link_t*p,int rate){memset(p,0,sizeof *p);rate_high=rate;mirror_probe=rate_token=rate_mirror=rate_exit_pending=tty_mark=0;sfx=frames=shorts=0;now=1000;}
 int main(void){link_t p;uint8_t on[]={0,1},off[]={0,0},exit[]={7},sample[]={1};
 start(&p,2);packet(&p,0x34,on,2);assert(rate_mirror);
 unsigned f=frames;uint8_t power[]={0xfe},boot[]={0,0xfc,0xff,0,0xc7,0xfc,0,0x38};
@@ -63,6 +63,17 @@ packet(&p,0x33,exit,1);assert(!rate_high&&!rate_mirror&&baud==38400);
 /* A new CoCo3 game session still accepts compact and short SFX, same IDs. */
 start(&p,1);raw(&p,power,1);assert(sfx==1);uint8_t short_sfx[]={1,1};raw(&p,short_sfx,2);assert(sfx==2);
 packet(&p,0x34,on,2);assert(!rate_mirror);raw(&p,power,1);assert(sfx==3);
+/* CoCo 3 fast helper confirms token 51 then enables MIRROR as its first frame. */
+uint8_t confirm[]={0x51,0xae},exit3[]={4},noise[]={0,0xe0,0xfc,0,0x1c,0xfc,0xfe};
+start(&p,1);rate_token=0x51;packet(&p,0x2d,confirm,2);
+assert(!rate_token);packet(&p,0x34,on,2);assert(rate_mirror);
+raw(&p,noise,sizeof noise);assert(!shorts&&!sfx);
+packet(&p,0x34,off,2);raw(&p,noise,sizeof noise);assert(!shorts&&!sfx);
+packet(&p,0x81,sample,1);assert(sfx==1);
+packet(&p,0x33,exit3,1);assert(!rate_high&&!rate_mirror&&baud==38400);
+/* Same token in another client with prior traffic must keep compact audio. */
+start(&p,1);rate_token=0x51;packet(&p,0x2d,confirm,2);
+raw(&p,power,1);packet(&p,0x34,on,2);raw(&p,power,1);assert(!rate_mirror&&sfx==2);
 /* Legacy FASTPRINT without mirror also preserves compact commands. */
 start(&p,2);raw(&p,power,1);assert(sfx==1);
 /* Marked BREAK still resets the protected session. */

@@ -4,6 +4,21 @@
 ; so existing programs (e.g. CoCoWar) assemble unchanged. Equates emit no bytes: the output is
 ; byte-for-byte what avbdrv1.asm gives. The old SB_* build flags are accepted by avbdrv1.asm itself.
         include avbdrv1.asm
+        ifdef  AVB_MINIMAL
+        ifndef SB_MINIMAL
+SB_MINIMAL equ AVB_MINIMAL
+        endc
+        endc
+        ifdef  AVB_STOP2
+        ifndef SB_STOP2
+SB_STOP2 equ AVB_STOP2
+        endc
+        endc
+        ifdef  AVB_COCO1_TIMING
+        ifndef SB_COCO1_TIMING
+SB_COCO1_TIMING equ AVB_COCO1_TIMING
+        endc
+        endc
         ifdef  AVB_RMW
         ifndef SB_RMW
 SB_RMW equ AVB_RMW
@@ -147,6 +162,16 @@ SB_INIT equ AVB_INIT
         ifdef  AVB_SETDAC
         ifndef SB_SETDAC
 SB_SETDAC equ AVB_SETDAC
+        endc
+        endc
+        ifdef  AVB_TXINLINE
+        ifndef SB_TXINLINE
+SB_TXINLINE equ AVB_TXINLINE
+        endc
+        endc
+        ifdef  AVB_TXBUFF
+        ifndef SB_TXBUFF
+SB_TXBUFF equ AVB_TXBUFF
         endc
         endc
         ifdef  AVB_TXBYTE

@@ -1002,7 +1002,7 @@ def usb_tests():
               f'{ml.results} {sim.mode()} {sim.proto.cmds[-2:]}')
     # ML hello after the BASIC idle timeout (AUTO, pulses running), every phase of the pulse:
     # the hello is not tied to READY; inside the 50 ms after a pulse it is first taken for BASIC,
-    # then the program's 38400 query (garbage at 600) moves the link to FAST; the program's retry works
+    # then the silent interval must restore FAST before the first 38400 query.
     for model in ('exact', 'first', 'long'):
         first_ok = 0; last_ok = 0; N = 10
         for k in range(N):
@@ -1010,7 +1010,7 @@ def usb_tests():
             t = sim.now / 1000 + 16000 + k * 25
             ml = ML([('hello',), ('query', 1), ('wait', 200), ('query', 1), ('send', b'\x86')], start_ms=t); run_actor(sim, ml, t + 5000)
             first_ok += ml.results[:1] == [True]; last_ok += ml.results[-1:] == [True] and sim.proto.cmds[-1] == ('sfx', 6)
-        check(f'USB {model}: idle -> ML hello at {N} pulse phases: the retry always works', last_ok == N,
+        check(f'USB {model}: idle -> ML hello at {N} pulse phases: both queries must work', first_ok == last_ok == N,
               f'first query ok {first_ok}/{N}, retry ok {last_ok}/{N}')
     # first session on a USB adapter (no listening yet): lower case, several READY phases
     for model in ('exact', 'first', 'late'):

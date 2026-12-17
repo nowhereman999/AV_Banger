@@ -1,5 +1,7 @@
 # CoCo side: 38400 bit-banger driver
 
+Start with [the V1.2.0 assembly guide](BUFFERS.md) for the current driver, buffer calls, inline commands and minimal build.
+
 > **BASIC (1.2):** plain Color BASIC can drive AV_Banger with `PRINT #-2,"SONG 97"` (1.4, branch
 > `feature/usb-serial`: also `PRINT #-2,"MUSIC 4"` for the music file `music/004.*`); see
 > `docs/BASIC.md` and the demos on `AVBBASIC.DSK` (sources in `basic/`, disk built by `mkbasdsk.py`).
@@ -143,7 +145,7 @@ the line in BREAK for about 60 ms with interrupts masked, then idles about 100 m
 registers kept). A 1.2 Pi in any mode, including BASIC text mode, switches to machine-code mode. Call it
 once before `AVB_DETECT`. Without it, a machine-code program works whenever the Pi isn't in BASIC mode
 (BASIC mode ends 15 s after the last BASIC line, or at once with a `RESET` line). A 1.1 Pi ignores the
-hello. Default builds are byte-identical to driver 1.1 (CoCoWar build 1881 bytes).
+hello.
 
 ## 1.3 outputs, pan and speakers (`avbdrv1.asm`, optional: `AVB_OUTS=1`)
 

@@ -8,6 +8,8 @@
 ;  AVB_PENDING    -> A=bytes queued
 ;  AVB_RAW        A=byte         queue one raw byte
 ;  AVB_SETDAC     A=DAC (bits2-7) update shadow and write $FF20 with bit1=1
+;  AVB_TXBUFF X=buffer B=0..255. X advances, B=0, A/CC scratch.
+;  AVB_TXINLINE B=0..255. Bytes follow call. X returns just past inline data.
 ;  AVB_TXBYTE     A=byte         send one byte now, bypassing the queue
 ;  AVB_HELLO                     (AVB_WAKE=1 only) wake a 1.2 Pi into machine-code mode:
 ;                               ~60 ms BREAK (IRQs masked) + ~100 ms idle. Call before AVB_DETECT.
@@ -126,6 +128,7 @@
 ;==================================================================
 
 ;---------------- variables ----------------
+        ifeq AVB_MINIMAL
 AVB_Q      rmb  AVB_QSIZE
 AVB_HEAD   rmb  1            ; written only by enqueue
 AVB_TAIL   rmb  1            ; written only by AVB_SERVICE
@@ -137,7 +140,7 @@ AVB_N      rmb  1
 AVB_NH     rmb  1
 AVB_T      rmb  6            ; enqueue scratch
 AVB_TMO    rmb  1
-AVB_TMO0   rmb  1
+AVB_TMO0   rmb  1            ; reserved for source compatibility
 AVB_RXN    rmb  1            ; bytes in the last reply
 AVB_FB     rmb  11           ; frame build buffer (len cmd data[8] chk)
 AVB_QD     rmb  5            ; data for built-in frames
@@ -148,7 +151,11 @@ AVB_PRN    rmb  1            ; AVB_LCPRESET chips left
         endc
 
 ;------------------------------------------------------------------
+        else
+AVB_DAC    rmb 1
+        endc
 AVB_INIT pshs   a
+        ifeq AVB_MINIMAL
         clra
         sta    AVB_HEAD
         sta    AVB_TAIL
@@ -156,6 +163,7 @@ AVB_INIT pshs   a
         sta    AVB_DROPS
         lda    #4
         sta    AVB_BUDGET
+        endc
         lda    >$FF20
         anda   #$FC
         sta    AVB_DAC
@@ -169,11 +177,37 @@ AVB_SETDAC pshs a
         puls   a,pc
 
 ;------------------------------------------------------------------
+; Send a complete write-only stream. No operation for B=0. Do not call from IRQ.
+; Drain prior traffic, then exclude AVB_SERVICE between bytes without masking
+; interrupts across an entire buffer. Only one producer, as for AVB_QUERY.
+AVB_TXINLINE
+        PULS   X
+        BSR    AVB_TXBUFF
+        JMP    ,X
+AVB_TXBUFF
+        TSTB
+        BEQ    @done
+        IFEQ   AVB_MINIMAL
+        LDA    AVB_HEAD
+        CMPA   AVB_TAIL
+        BEQ    @lock
+        LBSR   AVB_FLUSH
+@lock   INC    AVB_BUSY
+        ENDC
+@loop   LDA    ,X+
+        BSR    AVB_TXBYTE
+        DECB
+        BNE    @loop
+        IFEQ   AVB_MINIMAL
+        CLR    AVB_BUSY
+        ENDC
+@done   RTS
+
 ; AVB_TXBYTE: A out at 38400 8N1. IRQ+FIRQ masked only for the byte:
-;   0.89 MHz: 210 cyc start..stop edge, ~236 cyc masked, ~271 cyc incl. lbsr/rts
-;   1.79 MHz: 419 cyc start..stop edge, ~445 cyc masked, ~480 cyc incl. lbsr/rts
+;   0.89 MHz: 210 cyc start..stop edge, ~236 cyc masked, 267 cyc (271 RMW) incl. lbsr/rts
+;   1.79 MHz: 419 cyc start..stop edge, ~445 cyc masked, 476 cyc (480 RMW) incl. lbsr/rts
 ;   (6809 / 6309-emulation cycles, summed from lwasm 4.24 cycle tables)
-;   Preserves all registers. Caller-dependent stop gap; shortest AVB_QUERY gap is67 cycles.
+;   Preserves all registers. Caller-dependent stop gap; shortest AVB_QUERY gap is 63 cycles (67 RMW).
 ;------------------------------------------------------------------
 AVB_TXBYTE pshs cc,a,b       ; 8
         ifne   AVB_RMW
@@ -185,7 +219,9 @@ AVB_TXBYTE pshs cc,a,b       ; 8
         lsrb                ; 2  DAC>>1, bit0 = 0
         pshs   b            ; 6
         orcc   #$50         ; 3  mask IRQ and FIRQ
-        ldb    ,s           ; 4
+        ifne AVB_RMW
+        ldb    ,s           ; retain qualified RMW stop spacing for helpers
+        endc
         lslb                ; 2  B = DAC, bit1 = 0
         stb    >$FF20       ; 5  start bit = edge 0
         AVBTXBITS
@@ -193,42 +229,15 @@ AVB_TXBYTE pshs cc,a,b       ; 8
 ; Start of mark was the last AVBTXBITS write. Hold >=2 bit times even
 ; before returning; do not depend on the caller for stop-field duration.
         ifne FAST
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        nop                 ; 2
-        nop                 ; 2:94 cycles >=2 bits at1.789772MHz/38400
+        @PAD94
         else
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        lbrn *              ; 5
-        nop                 ; 2:47 cycles >=2 bits at0.894886MHz/38400
+        @PAD47
         endc
         endc
         leas   1,s          ; 5
-        puls   cc,a,b,pc    ; 11
+        puls   cc,a,b,pc    ; 10
 
+        ifeq AVB_MINIMAL
 ;------------------------------------------------------------------
 ; Enqueue. avb_enq: B = count (1..6) of bytes in AVB_T. Commit is atomic.
 ; avb_enqv: AVB_NH header bytes from AVB_T, then AVB_N bytes from X (0..255).
@@ -279,7 +288,7 @@ AVB_PLAY pshs   a,b
         ora    #$80
 avb_one  sta    AVB_T
         ldb    #1
-avb_go   lbsr   avb_enq
+avb_go   bsr    avb_enq
         puls   a,b,pc       ; (puls leaves C alone)
 @two    sta    AVB_T+1
         lda    #$01
@@ -302,7 +311,7 @@ AVB_RAW  pshs   a,b
 AVB_PLAYV pshs  a,b
         std    AVB_T+1       ; v s
         ldd    #$FF00       ; full volume, no flags
-        std    AVB_T+3
+avb_sfx_tail std    AVB_T+3
         lda    #$02
         sta    AVB_T
         ldb    #5
@@ -312,26 +321,18 @@ AVB_LOOP pshs   a,b
         lda    #$FF
         sta    AVB_T+1
         ldd    #$FF01
-        std    AVB_T+3
-        lda    #$02
-        sta    AVB_T
-        ldb    #5
-        bra    avb_go
+        bra    avb_sfx_tail
 AVB_SFXX pshs   a,b
         ldd    ,x
         std    AVB_T+1
         ldd    2,x
-        std    AVB_T+3
-        lda    #$02
-        sta    AVB_T
-        ldb    #5
-        bra    avb_go
+        bra    avb_sfx_tail
 AVB_PLAYVOL pshs a,b
         lda    #$07
-        lbra   avb_op2
+        bra    avb_op2
 AVB_STOPV pshs  a,b
         lda    #$03
-        lbra   avb_op1
+        bra    avb_op1
 AVB_STOPSFX pshs a,b
         lda    #$FF
         sta    AVB_T+1
@@ -339,18 +340,18 @@ AVB_STOPSFX pshs a,b
         bra    avb_two
 AVB_VVOL pshs   a,b
         lda    #$04
-        lbra   avb_op2
+        bra    avb_op2
 AVB_POOL pshs   a,b
         lda    #$05
-        lbra   avb_op1
+        bra    avb_op1
 AVB_SFXVOL pshs a,b
         lda    #$06
-        lbra   avb_op1
+        bra    avb_op1
 
 ;---------------- mixer ----------------
 AVB_BUSVOL pshs a,b
         lda    #$08
-        lbra   avb_op2
+        bra    avb_op2
 AVB_MASTER pshs a,b
         clrb
 avb_bus  stb    AVB_T+1
@@ -606,7 +607,7 @@ avb_vfull inc   AVB_DROPS
         puls   a,b,pc
 
 ;---------------- CoCo sound hardware presets (coco/PRESETS.md) ----------------
-; Only with AVB_PRESETS=1 (default off: keeps the driver the size of the 1.0 driver).
+; Only with AVB_PRESETS=1 (default off).
         ifne   AVB_PRESETS
 AVB_T_SN76489 equ 1
 AVB_T_SN76494 equ 2
@@ -828,16 +829,16 @@ AVB_SERVICE pshs a,b,x
 @out    puls   a,b,x,pc
 
 AVB_FLUSH pshs  a
-@w      lda    AVB_BUDGET
+@w      lda    AVB_HEAD
+        cmpa   AVB_TAIL
+        beq    @x
+        lda    AVB_BUDGET
         pshs   a
         lda    #255
         sta    AVB_BUDGET
-        lbsr   AVB_SERVICE
+        bsr    AVB_SERVICE
         puls   a
         sta    AVB_BUDGET
-        lbsr   AVB_PENDING
-        tsta
-        beq    @x
         bra    @w
 @x      puls   a,pc
 
@@ -846,10 +847,10 @@ AVB_FLUSH pshs  a
 ; directly, then receives the reply frame into AVB_RX (IRQs masked while waiting).
 ;   C=0: A = reply data length, data at AVB_RX+3.  C=1: no reply / bad frame (A=0).
 ;   Wait: reply normally starts 1-3 ms after the request; the first-byte timeout
-;   is ~0.5 s at 0.89 MHz (~0.25 s FAST); the reply ends after ~26 ms of idle line.
+;   uses 40 timeout units. A complete frame returns immediately. Truncation waits two units.
 ;------------------------------------------------------------------
 AVB_QUERY pshs  b,x,y
-        lbsr   AVB_FLUSH
+        bsr    AVB_FLUSH
         pshs   a            ; cmd
         lda    #$7E
         lbsr   AVB_TXBYTE
@@ -998,9 +999,12 @@ AVB_SONGSTAT lda #$05
 ; FAST=1 at 1.79 MHz); a FAST=0 build at double speed gives 30 + 50 ms, still enough.
 ; 1.0/1.1 Pis see one harmless NOP. Main loop only (like AVB_DETECT). Preserves all registers.
 ;------------------------------------------------------------------
+        endc
         ifne   AVB_WAKE
 AVB_HELLO pshs  cc,a,x
+        ifeq AVB_MINIMAL
         lbsr   AVB_FLUSH
+        endc
         orcc   #$50
         ifne   AVB_RMW
         lda    >$FF20
@@ -1025,6 +1029,7 @@ AVB_HELLO pshs  cc,a,x
 ; AVB_OUTS=1 only: AV_Banger 1.3 outputs, pan, speakers, routing (docs/OUTPUTS.md).
 ; A 1.0-1.2 Pi does not know these bytes: check AVB_DETECT B >= 3 first.
 ;------------------------------------------------------------------
+        ifeq AVB_MINIMAL
         ifne   AVB_OUTS
 AVB_PAN  pshs   a,b
         lda    #$0D
@@ -1204,7 +1209,6 @@ avb_txrx384 pshs cc,a,b,x,y
         ldx #AVB_RX
         ldy #AVB_RXMAX
         lda #40
-        sta AVB_TMO0
         sta AVB_TMO
         lda 1,s                 ; original checksum
         ifne AVB_RMW
@@ -1230,15 +1234,15 @@ avb_txrx384 pshs cc,a,b,x,y
         endc
 
 ; receive a reply into AVB_RX (up to AVB_RXMAX bytes) with IRQs masked.
-; First byte: ~40 x 11.5k cycles timeout; later bytes: 2 units (~26 ms at 0.89 MHz).
-; Re-arm path after the last data bit is 42 cycles; the Pi sends 8N2 (58 cyc budget).
+; Y bounds untrusted data until LEN is known. Re-arm before the next 8N2 start.
 avb_rxv  pshs   cc,a,b,x,y
         orcc   #$50
         ldx    #AVB_RX
         ldy    #AVB_RXMAX
         lda    #40
-        sta    AVB_TMO0
-avb_rx_byte   lda    AVB_TMO0
+        bra    avb_rx_byte
+avb_rx_next lda #2
+avb_rx_byte
         sta    AVB_TMO
         ifne (1-FAST)*AVB_COCO1_TIMING
         clra                   ; eight-bit inner timeout
@@ -1275,18 +1279,44 @@ avb_rx_poll      bita   >$FF22       ; 5  poll gap 8 cyc ...
         beq    avb_rx_got
         decb                ; ... and 13 cyc here
         bne    avb_rx_poll
+        ifeq FAST
+; Memory DEC + BNE would leave an 18-cycle gap even with a poll here.
+; Split the rollover into register operations. B is shifted out by RX.
+        bita   >$FF22
+        beq    avb_rx_got
+        ldb    AVB_TMO
+        bita   >$FF22
+        beq    avb_rx_got
+        decb
+        beq    avb_rx_end
+        bita   >$FF22
+        beq    avb_rx_got
+        stb    AVB_TMO
+        bita   >$FF22
+        beq    avb_rx_got
+        clrb
+        bra    avb_rx_poll
+        else
         dec    AVB_TMO
         bne    avb_rx_poll
         lbra   avb_rx_end
         endc
+        endc
 avb_rx_got
         AVBRXBITS
         stb    ,x+
-        lda    #2
-        sta    AVB_TMO0
-        leay   -1,y
-        lbne   avb_rx_byte
+        cmpx   #AVB_RX+2
+        bne    avb_rx_count
+        cmpb   #AVB_RXMAX-4
+        bhi    avb_rx_count     ; oversized: drain up to original bound, reject in QUERY
+        clra
+        addb   #2               ; CMD + data + checksum
+        tfr    d,y
+        lbra   avb_rx_next
+avb_rx_count leay -1,y
+        lbne   avb_rx_next
 avb_rx_end    tfr    x,d
         subd   #AVB_RX
         stb    AVB_RXN
         puls   cc,a,b,x,y,pc
+        endc

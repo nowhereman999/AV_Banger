@@ -3,8 +3,8 @@
 
   LWASM=lwasm python3 coco/test_sbcompat.py
 
-* sbdrv1.asm (wrapper) builds byte-for-byte like avbdrv1.asm, incl. the CoCoWar build
-  (ORG $0010, SETDP $3E: 1881 bytes / sha256 7ac1a499... at 0.89 MHz, 2208 / 9d8925bb... FAST)
+* sbdrv1.asm (wrapper) builds byte-for-byte like avbdrv1.asm, incl. the low-origin build
+  (ORG $0010, SETDP $3E: 1827 bytes / sha256 f21a73d7... at 0.89 MHz, 1905 / 9a0f73d2... FAST)
 * the old SB_* flags give the same bytes as the AVB_* flags
 * every AVB_* label has an SB_* equate of the same value; SBPRESET works; SB_QSIZE set before the include works
 * sbdrv.asm + sbgame.inc (0.5 driver wrappers) build like avbdrv.asm + avbgame.inc
@@ -27,12 +27,12 @@ def asm(name, text, *flags, fmt='raw'):
         if m: d[m.group(1)] = int(m.group(2), 16)
     return open(out, 'rb').read(), d
 inc = lambda f: f' include "{HERE}/{f}"\n'
-for fast, want in ((0, ('7ac1a49944cf8954', 1881)), (1, ('9d8925bb1f6c9cd1', 2208))):
+for fast, want in ((0, ('f21a73d7f278eb90', 1827)), (1, ('9a0f73d2138b58bf', 1905))):
     F = f'-DFAST={fast}'; tag = 'FAST' if fast else '0.89 MHz'
     cw = lambda f: f' ORG $0010\n SETDP $3E\nS:\n{inc(f)}E:\n END\n'
     a, _ = asm(f'cwn{fast}', cw('avbdrv1.asm'), F); b, _ = asm(f'cwo{fast}', cw('sbdrv1.asm'), F)
     ha = hashlib.sha256(a or b'').hexdigest()
-    check(f'{tag}: avbdrv1.asm CoCoWar build = {want[1]} bytes, sha256 {want[0]}...', a and len(a) == want[1] and ha.startswith(want[0]), f'{len(a or b"")} {ha[:16]}')
+    check(f'{tag}: avbdrv1.asm low-origin build = {want[1]} bytes, sha256 {want[0]}...', a and len(a) == want[1] and ha.startswith(want[0]), f'{len(a or b"")} {ha[:16]}')
     check(f'{tag}: sbdrv1.asm wrapper builds the same bytes', a is not None and a == b)
     fl = ['PRESETS=1', 'WAKE=1', 'OUTS=1', 'RMW=1', 'QSIZE=128']
     body = f' org $3000\n{inc("avbdrv1.asm")} end\n'

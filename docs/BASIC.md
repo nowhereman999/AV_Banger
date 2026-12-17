@@ -107,7 +107,7 @@ for overlapping left and right tones or 3 for a bass loop with a lead
 tone. Press S during the first four seconds of test 3 to silence the
 lead while the bass continues. Q stops both and exits.
 
-V1.1.0 accepts `PRINT #-2,"SOUND pitch,duration"`. The CoCo's own
+V1.2.0 accepts `PRINT #-2,"SOUND pitch,duration"`. The CoCo's own
 `SOUND` keyword still uses its local audio. This version sends tones to
 the Pi and BASIC continues immediately. Try this on the normal printer link.
 
@@ -145,7 +145,7 @@ but use none of the 16 sample slots. They need no sound bank.
 
 ## PLAY from Color BASIC
 
-V1.1.0 adds background music using Extended Color BASIC notation. Send the
+AV_Banger supports background music using Extended Color BASIC notation. Send the
 score through the printer port. A plain `PLAY "CDE"` still uses the CoCo's
 own sound hardware. Here is a rising piano scale from middle C.
 

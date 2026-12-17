@@ -1,6 +1,35 @@
 # AV_Banger contributor and AI handoff
 
-Read this first. V1.1.0 uses signed sequence 10. Reserve a higher sequence for the next update. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+Read this first. V1.2.0 uses signed sequence 11. Reserve a higher sequence for the next update. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+
+## V1.2.0 release (sequence 11)
+
+Build revision `ef022c3f70d24aa15990d38e4710a945564d80f9` identifies the
+tested image and updater. The public commit changes only documentation
+and the Imager manifest. Preserve the tested binaries and disk images.
+
+The Pi 4 passed the signed sequence 10 upgrade and a fresh installation.
+Both showed V1.2.0 on READY. All 47 installed files matched. The CoCo 1
+passed MIRROR, MIRTEST, PLAY and SOUND on both paths. After a CoCo-only
+power cycle on the fresh card, MIRROR reconnected on the first attempt.
+Pi 3 testing used the development daemon with a CoCo 3. CoCo 2 and Pi 5
+still need hardware testing. Simulated upgrades covered sequences 7–10.
+
+CoCo 3 hardware confirmed three quiet 115200 reconnects with the updated daemon.
+The revised AVBMIR3 loader embeds coco/mirror3_recover.asm to handle exit
+status 226 from a resident AFP3. Keep standalone removal conservative and
+preserve hook ownership checks. After tools/build_mirror3.py run
+tools/test_mirror3_stale.py with the same --out and local --rom-dir and
+--xroar (patched serial test build). The 128K and 512K simulations passed.
+CoCo 3 hardware reconnected at 115200 after both a cocomixer restart
+and a full Pi 3 reboot. The reboot test succeeded on the first RUN.
+AVBMIR3 and MIRTEST option 4 worked without resetting the CoCo.
+
+CoCo 3 startup now allows 12 ms after the LINKRATE acknowledgement before the first 115200 transmission. Keep this separate from per-frame timing. The framed receiver returns at the checksum while the Pi still needs time to drain and switch speeds. CoCo 3 hardware confirmed 115200 baud with a Pi 3, MIRTEST options 4 and 2, music and three successful power-cycle reconnects. Those reconnects also triggered unwanted samples on the earlier daemon.
+
+The daemon recognises AVBMIR3 by token $51 and a validated MIRROR ON as the first frame. Keep the framed-only latch until reset or exit, including when the display is hidden. Other game sessions need compact commands. A single READY-adjacent USB BREAK must receive follow-up traffic within 50 ms of tentative BASIC selection or return to FAST. Confirmed BASIC stays sticky. Run tools/test_mirror_startup.py, tools/test_mirror12_wake.py and tools/test_basic.py. On Linux also run tools/test_mirror3_serial.py and tools/test_moschip_recovery.py with a private daemon. Hardware acceptance requires quiet CoCo-only power cycles, first-try CLOCK tests and ordinary 600-baud BASIC.
+
+V1.2.0 driver development starts in [coco/BUFFERS.md](coco/BUFFERS.md). Regenerate the driver and compatibility wrapper after editing the templates. Run test_buffers.py, offline driver tests at both clock rates, wrapper, video and MIRROR timing tests. Keep CoCo 1 at 38,400. Preserve the patchable entry bytes for the high-speed helpers. The standalone library uses 38,400 at both CPU speeds. The CoCo 1 and 3 hardware checks passed. CoCo 2 hardware remains untested. Check READY on both upgrade and fresh image before release.
 
 ## Release version policy
 

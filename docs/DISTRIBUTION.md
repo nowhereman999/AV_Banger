@@ -1,21 +1,21 @@
-# AV_Banger V1.1.0 distribution
+# AV_Banger V1.2.0 distribution
 
-[Release downloads](https://github.com/nowhereman999/AV_Banger/releases/tag/v1.1.0) include the microSD image, Imager manifest, cumulative update, six CoCo disks, source archives and a [signed checksum inventory](SIGNED_UPDATES.md). Download only what you need. The source archives are for developers. No additional source download is required to run the Pi.
+[Release downloads](https://github.com/nowhereman999/AV_Banger/releases/tag/v1.2.0) include the microSD image, Imager manifest, cumulative update, six CoCo disks, source archives and a [signed checksum inventory](SIGNED_UPDATES.md). Download only what you need. The source archives are for developers. No additional source download is required to run the Pi.
 
 ## What was tested
 
-Sequence 10 uses build revision `d99bed63be7555467fec6a0b388125ae3c4ec9fa`.
-The public **AV_Banger-1.1.0-source.zip** contains the same application and build code,
+Sequence 11 uses build revision `ef022c3f70d24aa15990d38e4710a945564d80f9`.
+The public **AV_Banger-1.2.0-source.zip** contains the same application and build code,
 with public documentation, package inventories and an HTTPS Imager manifest.
 The image and signed updater are unchanged from the Pi 4 tests.
-The fresh image uses the same OS package versions as V1.0.2. Follow the
+The fresh image uses the same OS package versions as V1.1.0. Follow the
 [maintenance guide](SECURITY_MAINTENANCE.md) for existing installations.
 
 ## Rebuilding
 
-- Follow [AGENTS.md](../AGENTS.md) for the app, helper disks and image recipe. The tested image was assembled from a clean base with the sequence 10 payload. A new pi-gen build can differ as dependencies change.
-- Extract **AV_Banger-1.1.0-library-sources.zip** into the source root before running the library build scripts. It supplies the MDX and PC-98 build inputs and the FluidSynth 2.6.2 tarball. The unused upstream YM2151 core is excluded. AV_Banger uses its own adapter and [ymfm](../src/vendor/ymfm/LICENSE). The upgrade replaces the running daemon. An earlier daemon can remain in the rollback backup or in previously downloaded updates.
-- [OS packages](OS_PACKAGES.tsv) maps installed packages to source versions. [Source archive index](OS_SOURCES.tsv) lists each source file, its release archive number, length, SHA-256 and upstream URL. Download the corresponding **AV_Banger-1.1.0-OS-source-NN.tar** files. Extract them into one folder. Each source package stays together. On Debian, run `dpkg-source -x` on the desired .dsc in the sources directory with its companion files alongside it. Check package-specific build instructions before compiling.
+- Follow [AGENTS.md](../AGENTS.md) for the app, helper disks and image recipe. The tested image was assembled from a clean base with the sequence 11 payload. A new pi-gen build can differ as dependencies change.
+- Extract **AV_Banger-1.2.0-library-sources.zip** into the source root before running the library build scripts. It supplies the MDX and PC-98 build inputs and the FluidSynth 2.6.2 tarball. The unused upstream YM2151 core is excluded. AV_Banger uses its own adapter and [ymfm](../src/vendor/ymfm/LICENSE). The upgrade replaces the running daemon. An earlier daemon can remain in the rollback backup or in previously downloaded updates.
+- [OS packages](OS_PACKAGES.tsv) maps installed packages to source versions. [Source archive index](OS_SOURCES.tsv) lists each source file, its release archive number, length, SHA-256 and upstream URL. Download the corresponding **AV_Banger-1.2.0-OS-source-NN.tar** files. Extract them into one folder. Each source package stays together. On Debian, run `dpkg-source -x` on the desired .dsc in the sources directory with its companion files alongside it. Check package-specific build instructions before compiling.
 
 ## Notices
 

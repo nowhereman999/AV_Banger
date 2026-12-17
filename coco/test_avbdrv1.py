@@ -149,10 +149,12 @@ OUTREG = {'AVB_PENDING': 'a'}
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--fast', action='store_true')
     ap.add_argument('--lwasm', default=os.environ.get('LWASM', 'lwasm')); ap.add_argument('--bin', default=os.path.join(ROOT, 'avbangerd'))
+    ap.add_argument('--offline',action='store_true',help='Run local assembly and encoding checks only')
     a = ap.parse_args()
     td = tempfile.mkdtemp(prefix='avbdrv1-')
-    subprocess.run([sys.executable if False else 'python3', os.path.join(HERE, 'gen_avbdrv1.py')], cwd=HERE, check=True,
-                   stdout=open(os.path.join(HERE, 'avbdrv1.asm'), 'w'))
+    generated = subprocess.check_output([sys.executable, 'gen_avbdrv1.py'], cwd=HERE)
+    with open(os.path.join(HERE, 'avbdrv1.asm'), 'rb') as source:
+        assert generated == source.read(), 'Regenerate avbdrv1.asm'
     def assemble(presets, tag, extra=()):
         src = os.path.join(td, f't{tag}.asm')
         open(src, 'w').write(f' org $3000\nAVB_QSIZE equ {QSIZE}\n include {HERE}/avbdrv1.asm\nPOOL fcb 1,0,2,0\nREGS fcb 7,$3E,8,15\nDATA fcb $8E,$0D,$90\nSFX4 fcb 3,1,200,4\nPP8 fcb 2,0,3,1,1,0,$09,$C4\n end\n')
@@ -179,13 +181,13 @@ def main():
         m0.call(name, **regs); got = m0.queue(); m0.mem.write_byte(sy0['AVB_TAIL'], m0.peek(sy0['AVB_HEAD'])[0])
         if got != exp: bad.append(name)
     T.check(f'AVB_PRESETS off: all {len(CASES)} fixed-encoding calls unchanged', not bad, bad)
-    # --- the build games include (CoCoWar: ORG $0010, SETDP $3E) must stay byte-identical
+    # --- Pin the V1.2.0 low-origin build at ORG $0010, SETDP $3E
     import hashlib
     cw = os.path.join(td, 'cw.asm'); open(cw, 'w').write(f' ORG $0010\n SETDP $3E\nS:\n INCLUDE "{HERE}/avbdrv1.asm"\nE:\n END\n')
     subprocess.run([a.lwasm, '-9', '-f', 'raw', '-DFAST=%d' % a.fast, '-o', cw + '.bin', cw], check=True)
     cwb = open(cw + '.bin', 'rb').read(); h = hashlib.sha256(cwb).hexdigest()
-    want = ('9d8925bb1f6c9cd1', 2208) if a.fast else ('7ac1a49944cf8954', 1881)
-    T.check(f'default driver at ORG $0010 / SETDP $3E unchanged ({want[1]} bytes, sha256 {want[0]}...)',
+    want = ('9a0f73d2138b58bf', 1905) if a.fast else ('f21a73d7f278eb90', 1827)
+    T.check(f'default driver at ORG $0010 / SETDP $3E matches V1.2.0 ({want[1]} bytes, sha256 {want[0]}...)',
             h.startswith(want[0]) and len(cwb) == want[1], f'{len(cwb)} bytes {h[:16]}')
     # --- AVB_WAKE=1: AVB_HELLO = ~60 ms BREAK then ~100 ms idle, registers and IRQ mask kept
     imgw, syw = assemble(None, 'w', ['-DAVB_WAKE=1'])
@@ -265,6 +267,9 @@ def main():
         ms.call(name, **regs); got = ms.queue(); ms.mem.write_byte(sys_['AVB_TAIL'], ms.peek(sys_['AVB_HEAD'])[0])
         if got != exp: bad.append(name)
     T.check(f'AVB_SEEKS=1: all {len(CASES)} existing calls unchanged', not bad, bad)
+    if a.offline:
+        print('Offline checks complete')
+        sys.exit(0 if T.ok_all else 1)
     # --- presets ON: full test below
     base = os.path.join(td, 'base'); T.make_base(base, False); d = T.Daemon(a.bin, base)
     # raw byte link to the daemon socket (the emulated wire)

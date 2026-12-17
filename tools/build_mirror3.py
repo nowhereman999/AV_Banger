@@ -2,7 +2,7 @@
 # GPL-2.0-or-later. Build optional mirror without altering default fast helper.
 from pathlib import Path
 from mirror_loader import zero_pages
-import argparse,subprocess,sys
+import argparse,re,subprocess,sys
 from build_fastprint3 import build
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'coco'))
@@ -11,6 +11,12 @@ p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);a=p.
 w=build(a.out)
 for src,name,defs in [('fastprint3.asm','AVBMCORE',['-DMIRROR=1']),('mirror3_stub.asm','AVBMST',[])]:
  subprocess.run(['lwasm','--format=decb','-I',str(ROOT/'coco'),*defs,'--output='+str(w/(name+'.BIN')),'--symbol-dump='+str(w/(name+'.sym')),str(ROOT/'coco'/src)],check=True)
+# Keep the recovery code in the loader. No separate rescue file is needed.
+hook=re.search(r'^hook EQU (\$[0-9A-Fa-f]+)$',(w/'AVBFPST.sym').read_text(),re.M)[1]
+raw=w/'mirror3_recover.bin'
+subprocess.run(['lwasm','--format=raw','-DAFP_HOOK='+str(int(hook[1:],16)),'-o',str(raw),str(ROOT/'coco/mirror3_recover.asm')],check=True)
+code=raw.read_bytes()
+assert 0 < len(code) <= 160
 s='''10 REM COCO 3 32X16 HDMI MIRROR - SCREEN 0 ONLY
 20 IF PEEK(&HFC0B)=77 AND PEEK(&HFC0C)=73 AND PEEK(&HFC0D)=82 AND PEEK(&HFC0E)=49 THEN EXEC &HFC03
 30 IF PEEK(&HFA20)=65 AND PEEK(&HFA21)=70 AND PEEK(&HFA22)=80 AND PEEK(&HFA23)=51 THEN 70
@@ -18,7 +24,9 @@ s='''10 REM COCO 3 32X16 HDMI MIRROR - SCREEN 0 ONLY
 50 IF PEEK(&HFA0B)<>57 OR MEM<16000 THEN PRINT "UNVERIFIED LAYOUT":END
 60 LOADM"AVBFPST"
 70 IF PEEK(&HFA1C)<>0 THEN EXEC &HFA0F
-80 IF PEEK(&HFA1C)<>0 OR MEM<16000 THEN PRINT "CANNOT LOAD MIRROR":END
+71 IF PEEK(&HFA1C)=1 AND PEEK(&HFA1B)=226 THEN GOSUB 200
+80 IF PEEK(&HFA1C)<>0 THEN PRINT "CHECK PRINTER HOOK";PEEK(&HFA1B):END
+85 IF MEM<16000 THEN PRINT "NOT ENOUGH FREE RAM":END
 90 EXEC &HFA12:LOADM"AVBMCORE":EXEC &HFA15
 100 EXEC &HFA0C
 110 IF PEEK(&HFA1B)<>0 THEN PRINT "FAST LINK FAILED";PEEK(&HFA1B):END
@@ -31,6 +39,11 @@ s='''10 REM COCO 3 32X16 HDMI MIRROR - SCREEN 0 ONLY
 160 PRINT "EXEC &HFC03 TO STOP MIRROR"
 170 PRINT "THEN EXEC &HFA0F TO STOP LINK"
 '''
+# Skip the PCLEAR DATA before reading the local detach routine.
+s+='180 END\n200 RESTORE:FOR Z=0 TO 8:READ B:NEXT\n'
+s+=f'210 FOR Z=0 TO {len(code)-1}:READ B:POKE 1024+Z,B:NEXT:EXEC 1024:CLS:RETURN\n'
+for i in range(0,len(code),20):
+ s+=f'{220+i//2} DATA '+','.join(map(str,code[i:i+20]))+'\n'
 s=s.replace('\n30 IF PEEK','\n'+zero_pages(21)+'30 IF PEEK',1)
 numbers=[int(line.split()[0]) for line in s.splitlines()]
 assert all(a<b for a,b in zip(numbers,numbers[1:])), 'Loader lines must be strictly increasing'

@@ -76,6 +76,12 @@ check_byte
         lbne no_link
         tst AVB_RX+3
         lbne no_link
+        ; Framed RX returns at the checksum. Allow the Pi's 4579 us
+        ; drain guard and USB baud change before sending LINKCONFIRM.
+        ; 2700 x 8 cycles at 1.79 MHz = 12 ms, once per negotiation.
+        LDX #2700
+rate_settle LEAX -1,X
+        BNE rate_settle
         lda #$7E
         sta AVB_TXBYTE
         ldx #tx_fast

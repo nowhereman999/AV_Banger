@@ -461,6 +461,14 @@ change UART speed.
 
 ## Optional CoCo 3 text mirror (framed34)
 
+AVBMIR3 waits 12 ms after the rate acknowledgement before sending the
+115200 confirmation. With token `51` (hex), a valid MIRROR ON frame
+as the first six bytes after confirmation selects checksummed frames only
+until link exit or reset. Hiding the display keeps this protection active.
+This prevents misclocked restart bytes from playing samples. Clients that need
+compact audio commands should use a different nonzero token or send a normal
+query before enabling the mirror.
+
 Framed34
 accepts00 enable (enable=0/1), or01 row plus32 raw VDG cells (row0-15).
 Its reply is one status byte:0 enqueued,2 invalid,3 unsupported/unavailable

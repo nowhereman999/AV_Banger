@@ -629,6 +629,7 @@ static void lm_dy_mode(void *ctx, int on)
 /* The opt-in binary UART starts at 38400. PARMRK distinguishes BREAK and
  * framing faults from valid zero and FF bytes inside sound/video packets. */
 static int rate_enabled, rate_high, rate_exit_pending;
+static unsigned mirror_probe;
 static int rate_mirror; /* latch until rate reset, including mirror hide/show */
 static modem_t md;
 static printer_t prn;
@@ -714,7 +715,7 @@ static void rate_reset(link_t *p)
     if (uart_set_baud(uart_fd,38400)) plat_log("uart: restoring 38400 failed");
     else plat_log("uart: recovered startup rate 38400");
     rate_high=0; rate_token=0; confirm_used=0; tty_mark=0; rate_exit_pending=0;
-    rate_mirror=0;
+    rate_mirror=0; mirror_probe=0;
     proto1_reset(&p->p1);
 }
 
@@ -726,18 +727,20 @@ static void rate_byte(link_t *p, uint8_t b)
     tty_mark=0;
     if (!rate_token) {
         uint32_t good = p->p1.good;
-        if (rate_high==2 && rate_mirror) {
+        if (rate_mirror) {
             pthread_mutex_lock(&cmd_mx);
             proto1_feed_framed(&p->p1,b,plat_ms());
             pthread_mutex_unlock(&cmd_mx);
         } else feed(p,&b,1);
-        /* A validated mirror-enable request opts this legacy UART session in.
-         * Keep protection even if the renderer is temporarily unavailable. */
-        if (rate_high==2 && !rate_mirror && p->p1.good!=good &&
+        /* AVBMIR3 sends six bytes (MIRROR ON) immediately after negotiation.
+         * Only opt in on that first frame. Games can use the same opcode
+         * later and still need unframed audio. Keep the latch across hide. */
+        int first_enable = mirror_probe && --mirror_probe == 0;
+        if ((rate_high==2 || first_enable) && !rate_mirror && p->p1.good!=good &&
             p->p1.cmd==0x34 && p->p1.len==2 &&
             p->p1.data[0]==0 && p->p1.data[1]==1) {
             rate_mirror=1;
-            plat_log("uart: CoCo2 mirror session requires framed commands");
+            plat_log("uart: CoCo%d mirror session requires framed commands", rate_high==2 ? 2 : 3);
         }
         if (rate_exit_pending) {
             /* Reply is five bytes at 115200 8N2. USB drain alone is not
@@ -766,6 +769,7 @@ static void rate_byte(link_t *p, uint8_t b)
     if (++confirm_used==sizeof want) {
         uint8_t ack[]={0,1,0xc2,0};
         if (rate_write(uart_fd,0x2d,ack,sizeof ack)) { rate_reset(p); return; }
+        mirror_probe = rate_token == 0x51 ? 6 : 0;
         rate_token=0;
         plat_log("uart: 115200 confirmed, CoCo 3 double speed");
     }
@@ -824,6 +828,7 @@ static void link_breaks_apply(void)
 static void port_link_reset(link_t *p)
 {
     wake.armed = wake.used = 0;
+    rate_mirror=0; mirror_probe=0;
     rate_high = 0; rate_token = 0; confirm_used = 0; tty_mark = 0; rate_exit_pending = 0;
     pthread_mutex_lock(&cmd_mx); proto1_reset(&p->p1); pthread_mutex_unlock(&cmd_mx);
     if (link_mode_on) { avbmode_force(&link_mode, AVBM_AUTO, 0); link_breaks_apply(); }  /* 38400, TX released (-Y on: CoCoMp3 9600) */
