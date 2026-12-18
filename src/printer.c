@@ -80,7 +80,7 @@ void printer_init(printer_t *p, const printer_ops_t *ops, void *ctx)
     memset(p, 0, sizeof *p);
     if (ops) p->ops = *ops;
     p->ctx = ctx;
-    p->debug = 1;
+    p->debug = 0;
     p->last_status = 1;
     snprintf(p->dir, sizeof p->dir, "/sbdata/print");
     inst = p;
@@ -92,7 +92,7 @@ void printer_set_dir(printer_t *p, const char *dir)
     if (dir && dir[0]) snprintf(p->dir, sizeof p->dir, "%s", dir);
     else if ((e = getenv("AVB_PRINT_DIR")) && e[0]) snprintf(p->dir, sizeof p->dir, "%s", e);
     else snprintf(p->dir, sizeof p->dir, "/sbdata/print");
-    { int v = read_debug_file(p); if (v >= 0) p->debug = v; }
+    { int v = read_debug_file(p); p->debug = (v == 1); }
 }
 
 void printer_set_debug(printer_t *p, int on)
@@ -188,7 +188,7 @@ void printer_enter(printer_t *p, const char *line)
     p->prn = NULL;
     if (mkdir_p(p->dir) < 0) { say(p, "printer: cannot create %s", p->dir); p->exit_req = 1; return; }
     v = read_debug_file(p);
-    if (v >= 0) p->debug = v;
+    p->debug = (v == 1);
     memset(want, 0, sizeof want);
     if (!parse_job_name(line, want, sizeof want)) auto_name(want, sizeof want);
     unique_paths(p, want);
@@ -332,5 +332,5 @@ void printer_query(int *status, unsigned *pages, uint32_t *pdf_bytes,
     if (pdf_bytes) *pdf_bytes = 0;
     if (name) name[0] = 0;
     if (prn_kept) *prn_kept = 0;
-    if (debug_on) *debug_on = 1;
+    if (debug_on) *debug_on = 0;
 }

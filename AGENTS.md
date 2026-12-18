@@ -1,6 +1,14 @@
 # AV_Banger contributor and AI handoff
 
-Read this first. V1.2.0 uses signed sequence 11. Reserve a higher sequence for the next update. The serial protocol is **1.4**. Keep older BASIC programs and assembly clients working. Check [release notes](docs/RELEASE_NOTES.md) and the current Git diff before editing. Record changes, test results and outstanding hardware checks here when the work changes this handoff.
+## V1.3.0 release (sequence 12)
+
+Start here, then read [release notes](docs/RELEASE_NOTES.md), [native controls](docs/NATIVE_CONTROL.md) and the version policy below. Keep this guide current. Build revision `dc3c42d0e1113adfb1d4ea87bed4911709e71663` identifies the tested binaries. The public tree differs only in documentation and the HTTPS Imager manifest. Preserve sequence 12 and use a higher sequence for the next signed update.
+
+Use the physical serial port at 38,400 baud and check CAPS3 mask $4000 before sending frame $38. Use AVB_TXINLINE for fixed commands, AVB_TXBUFF for generated buffers and AVB_QUERY for replies. Keep examples independent of the BASIC ROM. Run tools/test_native_control.py, tools/test_printer.py and tools/test_power_control.py before hardware tests. Never automate real power actions.
+
+The Pi 4 and CoCo 1 passed the signed upgrade and fresh install. READY, all 47 files, MIRROR, 100 CLOCK queries, automatic HDMI music and first-try MIRROR after cycling the CoCo were checked on the fresh card. A successful print produced a one-page PDF with debugging off and no raw file. The upgrade preserved an explicit debug setting. Modem command mode and exit passed. No live modem call was tested. Reboot and shutdown were exercised on the development build. Other Pi and CoCo models were not retested for this release.
+
+The manual, example programs and manual build kit are separate release assets. Rebuild them from the matching source before the next release. Keep private test disks and machine details out of public downloads.
 
 ## V1.2.0 release (sequence 11)
 

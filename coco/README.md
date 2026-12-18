@@ -1,6 +1,6 @@
 # CoCo side: 38400 bit-banger driver
 
-Start with [the V1.2.0 assembly guide](BUFFERS.md) for the current driver, buffer calls, inline commands and minimal build.
+Start with [the assembly guide](BUFFERS.md) for the current driver, buffer calls, inline commands and minimal build.
 
 > **BASIC (1.2):** plain Color BASIC can drive AV_Banger with `PRINT #-2,"SONG 97"` (1.4, branch
 > `feature/usb-serial`: also `PRINT #-2,"MUSIC 4"` for the music file `music/004.*`); see

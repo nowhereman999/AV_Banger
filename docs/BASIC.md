@@ -83,7 +83,7 @@ by separating them with `:` `;` or `,`. Give PLAY its own line.
 | `BAUD n` | `BD n` | **REV-16** tell the Pi the program is about to change its speed (n = 600 or 9600); send it at the OLD speed, just before the `POKE 150` (see "Sticky speed") |
 | `MODEM` `[n]` | | **REV-17 / 17b** enter Hayes telnet modem mode. Plain `MODEM` keeps the current BASIC speed; `MODEM n` replies OK at that speed then switches the UART to `n` (300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200). A bad `n` is ERROR at the old speed and stays in BASIC. A line that starts with `AT` while already in BASIC also enters, at the current speed. See `docs/MODEM.md`. |
 | `PRINTER` [`'NAME'`] | `LP` | **printer** (CAPS3 `0080`) start a Line Printer VII job; pages are saved as a US Letter PDF in `/sbdata/print/`. The optional name is 1-8 letters or digits. `L` stays `LOOP`. See `docs/PRINTER.md`. |
-| `PRINTER DEBUG ON` / `OFF` | `LP DEBUG ON` / `OFF` | **printer** keep or delete the temporary `.prn` after a successful PDF. Debug is on by default in this test phase; `/sbdata/print/debug` also holds the flag. |
+| `PRINTER DEBUG ON` / `OFF` | `LP DEBUG ON` / `OFF` | **printer** keep or delete the temporary `.prn` after a successful PDF. Debug is off by default. The Pi saves your choice in `/sbdata/print/debug`. |
 | `PRINTER JOB` | `LP JOB` | **printer** last-job status (frame `30`); read with `AVBRX` (`USR0(0)` first). |
 | `GET 'NAME',x1,y1,x2,y2` / `GET (x1,y1)-(x2,y2),'NAME'` | `GT` | **pictures** (CAPS3 `0100`) copy an inclusive rectangle from the draw layer only and save it as `NAME.PNG` (1-8 letters or digits). Read the status with `AVBRX`: `USR0(0)` = 0 ok, 1 bad name, 2 bad rectangle, 3 catalog full (32), 4 I/O, 5 not found; `USR0(1)`/`USR0(2)` width and height; `USR0(3)` free slots. Timeout is `-32768`. See below. |
 | `PUT 'NAME',x,y[,action]` / `PUT (x,y),'NAME'[,action]` | `PU` | **pictures** stamp that PNG onto the draw layer at x,y. Action is `PSET` (default), `PRESET` (colour `XOR 63`), `AND`, `OR` or `NOT`. Only opaque source pixels are applied. An optional second corner clips. |
@@ -107,7 +107,7 @@ for overlapping left and right tones or 3 for a bass loop with a lead
 tone. Press S during the first four seconds of test 3 to silence the
 lead while the bass continues. Q stops both and exits.
 
-V1.2.0 accepts `PRINT #-2,"SOUND pitch,duration"`. The CoCo's own
+V1.3.0 accepts `PRINT #-2,"SOUND pitch,duration"`. The CoCo's own
 `SOUND` keyword still uses its local audio. This version sends tones to
 the Pi and BASIC continues immediately. Try this on the normal printer link.
 
@@ -1111,10 +1111,8 @@ automatically at 11 inches. Both elongated pairs work (`CHR$(14)`/`CHR$(15)` and
 `CHR$(31)`/`CHR$(30)`). There is no underline. Graphics use `CHR$(18)` and the usual 128-255
 dot columns / `CHR$(28)` repeats.
 
-The bytes are first written to a temporary `.prn`. **Debug is on by default** in this test
-phase, so both the PDF and the `.prn` are kept. Once the pages look right, turn it off so only
-the PDF is left: `PRINT #-2,"PRINTER DEBUG OFF"` (or `LP DEBUG OFF`). That writes
-`/sbdata/print/debug`. If PDF rendering fails, the `.prn` is kept even when debug is off.
+**Printer debugging is off by default.** After a successful job, the Pi keeps the PDF and removes the temporary `.prn`. If PDF creation fails, the Pi keeps the raw file for recovery. To keep both files for troubleshooting, send `PRINT #-2,"PRINTER DEBUG ON"`. Send `PRINT #-2,"PRINTER DEBUG OFF"` to return to PDF only. The Pi remembers your choice across restarts.
+
 `PRINTER JOB` (frame `30`, CAPS3 `0080`) reports the last job; read it with `AVBRX`. Full
 codes, file names, and the 1 MB cap: `docs/PRINTER.md`. The sample on the disk is `AVBPRN`
 (21st program): `RUN"AVBPRN"`.

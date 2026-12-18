@@ -238,6 +238,8 @@ extern "C" {
 #define F1_MOVIE      0x35  /* sub: 0 play, 1 stop, 2 pause, 3 resume, 4 seek, 5 skip, 6 vol, 7 speed, 8 stat */
 #define F1_PLAY       0x36  /* compact PLAY body, no standalone reply */
 #define F1_SOUND      0x37
+#define F1_CONTROL    0x38  /* physical serial session controls, see docs/NATIVE_CONTROL.md */
+#define CAPS3_CONTROL 0x4000
 #define CAPS3_SOUND   0x2000
 #define CAPS3_PLAY    0x1000
 #define CAPS3_FASTPRINT 0x0400
@@ -272,6 +274,7 @@ typedef struct {
     void (*link_rate)(void *ctx, const uint8_t *data, unsigned count);
     void (*link_legacy)(void *ctx, const uint8_t *data, unsigned count); /* frame33 sub5/7: CoCo1/2 */
     int (*link_exit)(void *ctx); /* physical UART only: acknowledge before rate reset */
+    uint8_t uart_controls; /* true only while parsing a base-rate UART byte */
     proto1_reply_fn reply; void *ctx;
     /* One completed text line per request, last response cached for safe retries. */
     uint8_t fp_valid, fp_seq, fp_status, fp_cmd, fp_n, fp_len;
@@ -282,6 +285,7 @@ typedef struct {
 } proto1_t;
 
 void     proto1_init(proto1_t *p, proto1_reply_fn fn, void *ctx);
+unsigned proto1_feed_uart(proto1_t *p, uint8_t b, uint32_t now_ms);
 void     proto1_feed(proto1_t *p, uint8_t b, uint32_t now_ms);
 /* UART mirror session: ignore unframed bytes, including after a packet timeout. */
 void     proto1_feed_framed(proto1_t *p, uint8_t b, uint32_t now_ms);

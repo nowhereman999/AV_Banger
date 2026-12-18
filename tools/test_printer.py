@@ -172,7 +172,7 @@ def sample_pdf(path):
     return rc == 0
 
 class Session:
-    def __init__(self, directory=None, debug=1):
+    def __init__(self, directory=None, debug=None):
         self.logs = []
         self.buf = C.create_string_buffer(lib.printer_sizeof())
         self._log = LOG(self._on_log)
@@ -180,7 +180,7 @@ class Session:
         lib.printer_init(self.buf, C.byref(self.ops), None)
         self.dir = directory or tempfile.mkdtemp(prefix='printdir-')
         lib.printer_set_dir(self.buf, self.dir.encode())
-        lib.printer_set_debug(self.buf, debug)
+        if debug is not None: lib.printer_set_debug(self.buf, debug)
     def _on_log(self, ctx, msg):
         s = msg.decode('utf-8', 'replace') if isinstance(msg, (bytes, bytearray)) else str(msg)
         self.logs.append(s)
@@ -268,7 +268,25 @@ def session_tests():
     log = LOG(lambda *a: None)
     ops = POps(log)
     lib.printer_init(buf, C.byref(ops), None)
-    check('init defaults debug on', lib.printer_debug(buf) == 1)
+    check('init defaults debug off', lib.printer_debug(buf) == 0)
+    fresh = Session()
+    fresh.enter("PRINTER 'FIRST'")
+    fresh.rx(b'TEST\rAT+EXIT\r')
+    check('fresh successful job leaves just the PDF', fresh.info()[:2] == (0, 1)
+          and fresh.info()[4:] == (0, 0) and os.listdir(fresh.dir) == ['FIRST.pdf'])
+    fresh.enter("PRINTER 'FAIL'")
+    os.mkdir(os.path.join(fresh.dir, 'FAIL.pdf'))
+    fresh.rx(b'RECOVER\rAT+EXIT\r')
+    check('failed render keeps raw job with debug off', fresh.info()[0] == 2
+          and os.path.isfile(os.path.join(fresh.dir, 'FAIL.prn')))
+    Session(d2, debug=1)
+    resumed = Session(d2)
+    check('explicit debug on survives restart', resumed.info()[5] == 1)
+    os.unlink(os.path.join(d2, 'debug'))
+    resumed.enter("PRINTER 'NEXT'")
+    resumed.rx(b'NEXT\rAT+EXIT\r')
+    check('removed setting restores default for next job', resumed.info()[4:] == (0, 0))
+    open(os.path.join(d2, 'debug'), 'w').write('off\n')
     lib.printer_set_dir(buf, d2.encode())
     check('set_dir reads existing debug=off file', lib.printer_debug(buf) == 0)
 

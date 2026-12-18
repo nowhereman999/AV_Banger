@@ -707,7 +707,7 @@ static void dispatch(proto1_t *p, uint8_t c, const uint8_t *d, uint8_t n)
         break;
     case F1_PRINTER:
         if (n == 0) {
-            int status = 1, kept = 0, dbg = 1;
+            int status = 1, kept = 0, dbg = 0;
             unsigned pages = 0;
             uint32_t sz = 0;
             char name[PRINTER_NAME_MAX + 1];
@@ -839,6 +839,7 @@ static void dispatch(proto1_t *p, uint8_t c, const uint8_t *d, uint8_t n)
         if (n == 0) {
             unsigned caps = CAPS3_GAME | CAPS3_CLOCK | CAPS3_FILES | CAPS3_PAIR | CAPS3_SFXLIB | CAPS3_HID | CAPS3_REMOTE | CAPS3_PRINTER | CAPS3_PIC | CAPS3_SOUNDFONT | CAPS3_FASTPRINT | CAPS3_MINIMAP;
             caps |= CAPS3_SOUND;
+            if (p->uart_controls) caps |= CAPS3_CONTROL;
             if (midi_enabled()) caps |= CAPS3_PLAY;
             r[0] = (uint8_t)(caps >> 8); r[1] = (uint8_t)(caps & 0xFF); reply(p, c, r, 2);
         }
@@ -953,6 +954,18 @@ static void dispatch(proto1_t *p, uint8_t c, const uint8_t *d, uint8_t n)
     case F1_STREAM16: if (n >= 3) { proto1_note_user_stop(BUS_STREAM); music_play((unsigned)(d[0] << 8 | d[1]), d[2] & 1); } break;
     default: break;
     }
+}
+
+/* Only the normal physical UART path can hand a completed control to
+ * the serial state machine. A socket, a nested FASTPRINT command and a
+ * negotiated-rate parser all call proto1_feed directly. */
+unsigned proto1_feed_uart(proto1_t *p, uint8_t b, uint32_t now)
+{
+    uint32_t good = p->good;
+    p->uart_controls = 1;
+    proto1_feed(p, b, now);
+    p->uart_controls = 0;
+    return p->good != good && p->cmd == F1_CONTROL ? p->len : 0;
 }
 
 void proto1_feed(proto1_t *p, uint8_t b, uint32_t now)

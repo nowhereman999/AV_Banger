@@ -44,27 +44,23 @@ including a partial last line. There is no idle timeout.
 After `AT+EXIT` you are back in BASIC at the same speed. `RESET` is not
 needed just to leave the printer.
 
-## Finding the PDF, and the debug `.prn`
+## Finding your PDF and keeping raw print data
 
-While a job is open the bytes are written to a temporary `.prn`. When the
-job ends, that file is rendered to PDF. **Debug is on by default** in this
-test phase, so both `NAME.PDF` and `NAME.PRN` stay in `/sbdata/print/`.
+Open the `print` folder on the AVBanger share. **Printer debugging is off by default.** The Pi removes the temporary `.prn` after it creates the PDF. If PDF creation fails, the Pi keeps the raw file for recovery. Each job is limited to 1 MB.
 
-Once the pages look right, turn debug off so that only the PDF is left:
+For troubleshooting, send this command before starting a job to keep both files.
+
+```
+PRINT #-2,"PRINTER DEBUG ON"
+```
+
+Return to PDF only for subsequent successful jobs with this command.
 
 ```
 PRINT #-2,"PRINTER DEBUG OFF"
-PRINT #-2,"LP DEBUG OFF"
 ```
 
-That writes `/sbdata/print/debug` (`off`). You can also edit that file
-yourself (`off` / `on` / `0` / `1`). The setting is kept across jobs and
-across a daemon restart. Turn it back on with `PRINTER DEBUG ON` (or `LP
-DEBUG ON`).
-
-When debug is **off**, a successful PDF deletes the `.prn`. If rendering
-fails, the `.prn` is kept so the job is not lost. A job is capped at 1 MB;
-the PDF of what fitted is still written.
+`LP DEBUG ON` and `LP DEBUG OFF` do the same thing. The Pi saves your choice in `/sbdata/print/debug` across restarts. Changing the setting leaves existing files alone.
 
 `PRINT #-2,"PRINTER JOB"` (or `LP JOB`) asks the Pi about the last job.
 The 32-byte reply (frame `30`, CAPS3 bit `0080`) is 16 signed words for
@@ -103,7 +99,7 @@ title), starts a named job `AVBPRN`, prints a double-width title, a short
 line of text, a small graphics box, then `AT+EXIT`. It then sends
 `PRINTER JOB` and prints the status and page count. On the Mac, open
 `smb://192.0.2.110/AVBanger/print/` and look for `AVBPRN.PDF` (and
-`AVBPRN.PRN` while debug is still on).
+`AVBPRN.PRN` if you enabled debugging).
 
 ## For the curious
 

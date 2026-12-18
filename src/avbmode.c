@@ -1427,7 +1427,7 @@ static void enter_modem(avbmode_t *m, const char *line)
     if (rate == -2) rate = 0;                  /* AT line or plain text: keep the current speed */
     leave_dy(m);
     set_brk(m, 0);
-    if (m->ops.pulse) m->ops.pulse(m->ctx);                   /* finish a PRINT #-2 handshake */
+    if (m->mode != AVBM_FAST && m->mode != AVBM_AUTO && m->ops.pulse) m->ops.pulse(m->ctx); /* finish PRINT #-2 */
     if (rate < 0) {
         /* invalid MODEM n: ERROR at the old speed, READY held again, stay in BASIC */
         modem_ev(m, AVBM_MEV_ENTER, line, line ? (unsigned)strlen(line) : 0);
@@ -1514,9 +1514,9 @@ static void enter_printer(avbmode_t *m, const char *line)
 {
     leave_dy(m);
     leave_modem(m);
-    /* Stay at the current BASIC speed and keep READY held so PRINT #-2 can keep sending. */
+    /* Only the BASIC printer transport needs continuous READY. */
     if (m->mode != AVBM_PRINTER) { m->printer_from = m->mode; m->printer_baud = m->baud; }
-    set_brk(m, 1);
+    set_brk(m, m->printer_from == AVBM_BASIC);
     m->mode = AVBM_PRINTER; m->mode_t = m->now; m->last_rx = m->now;
     m->listening = 0; m->pulse_soon = 0; m->lprobe = 0; m->lamb = 0; m->lis_try = 0; m->tentative = 0;
     m->nline = 0; m->line_bad = 0; m->det_t0 = 0;
@@ -1526,9 +1526,68 @@ static void enter_printer(avbmode_t *m, const char *line)
 static void printer_restore(avbmode_t *m)
 {
     int baud = m->printer_baud ? m->printer_baud : m->baud;
+    int from = m->printer_from;
     leave_printer(m);
-    enter_basic(m, baud, 0, "printer AT+EXIT");
+    if (from == AVBM_BASIC) enter_basic(m, baud, 0, "printer AT+EXIT");
+    else enter_auto(m, "printer exit");
 }
+/* Called after the parser lock is released. The existing event handlers
+ * retain ownership of device access, power policy and cleanup. */
+static void reset_session(avbmode_t *m)
+{
+    m->listen_baud = 0;
+    m->redetect_until = 0;
+    enter_auto(m, "RESET");
+    if (m->ev_fn) m->ev_fn(m->ev_ctx, AVBM_EV_RESET);
+    if (pair_on_reset) pair_on_reset();
+}
+
+static int apply_control(avbmode_t *m, const uint8_t *d, unsigned n)
+{
+    char line[32];
+    if (!n || (m->mode != AVBM_FAST && m->mode != AVBM_AUTO) || m->baud != 38400)
+        return 0;
+    switch (d[0]) {
+    case 1:
+        if (n != 1) return 0;
+        reset_session(m);
+        return AVBM_PROTO_SWITCH;
+    case 2: case 3:
+        /* Distinct confirmations prevent a changed selector from turning
+         * a reboot into a shutdown. Neither bypasses AVB_ALLOW_POWER. */
+        if (d[0] == 2 ? (n != 8 || memcmp(d+1, "OFF NOW", 7))
+                      : (n != 11 || memcmp(d+1, "REBOOT NOW", 10))) return 0;
+        if (m->ev_fn) m->ev_fn(m->ev_ctx, d[0] == 2 ? AVBM_EV_POWEROFF : AVBM_EV_REBOOT);
+        return 0;
+    case 4: {
+        if (!m->ops.modem || (n != 1 && n != 4)) return 0;
+        int rate = n == 1 ? m->baud : ((int)d[1]<<16) | ((int)d[2]<<8) | d[3];
+        if (!modem_is_rate(rate)) return 0;
+        snprintf(line, sizeof line, "MODEM %d", rate);
+        enter_modem(m, line);
+        return AVBM_PROTO_SWITCH;
+    }
+    case 5:
+        if (!m->ops.printer || n > 9) return 0;
+        for (unsigned i = 1; i < n; ++i) {
+            unsigned c = d[i];
+            if (!(('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') ||
+                  ('0' <= c && c <= '9'))) return 0;
+        }
+        if (n == 1) enter_printer(m, "PRINTER");
+        else {
+            snprintf(line, sizeof line, "PRINTER '%.*s'", (int)n-1, (const char *)d+1);
+            enter_printer(m, line);
+        }
+        return AVBM_PROTO_SWITCH;
+    case 6:
+        if (n != 2 || d[1] > 1) return 0;
+        printer_ev(m, AVBM_MEV_TICK, d[1] ? "ON" : "OFF", d[1] ? 2 : 3);
+        return 0;
+    default: return 0;
+    }
+}
+
 static void enter_detect(avbmode_t *m, int origin)
 {
     m->origin = origin; m->mode = AVBM_DETECT; m->det_dy = 0;
@@ -1633,6 +1692,7 @@ static int auto_take_frame(avbmode_t *m, const uint8_t *b, unsigned n)
         return 0;
     }
     r = proto(m, b + i, n - i);
+    if (r & AVBM_PROTO_SWITCH) return 1;
     if (r & AVBM_PROTO_RAN) {
         proto_cmd_why(b + i, n - i, why, sizeof why);
         enter_fast(m, why);
@@ -1901,9 +1961,7 @@ static void run_line(avbmode_t *m)
         return;
     }
     if (fl & AVBT_RESET) {
-        m->listen_baud = 0; m->redetect_until = 0; enter_auto(m, "RESET");
-        if (m->ev_fn) m->ev_fn(m->ev_ctx, AVBM_EV_RESET);       /* after the line's own commands (STOP:RESET) */
-        if (pair_on_reset) pair_on_reset();
+        reset_session(m);
     }
     else if ((fl & AVBT_MODEM) && !(fl & AVBT_RESET)) enter_modem(m, m->line);
     else if ((fl & AVBT_PRINTER) && !(fl & AVBT_RESET)) enter_printer(m, m->line);
@@ -2206,6 +2264,21 @@ static void on_event(avbmode_t *m, uint8_t d, int kind)
           modem_ev(m, AVBM_MEV_RX, &b, 1); }
         break;
     }
+}
+
+/* AUTO can batch a frame with the first bytes of the new stream.
+ * These bytes have already passed PARMRK decoding. Never replay bytes
+ * sampled at a different baud or after the callback exited the mode. */
+int avbmode_control(avbmode_t *m, const uint8_t *d, unsigned n,
+                    const uint8_t *tail, unsigned count)
+{
+    int baud = m->baud;
+    int result = apply_control(m, d, n);
+    int mode = m->mode;
+    if (result && (mode == AVBM_PRINTER || mode == AVBM_MODEM))
+        for (unsigned i = 0; i < count && m->baud == baud && m->mode == mode; ++i)
+            on_event(m, tail[i], 0);
+    return result;
 }
 
 void avbmode_init(avbmode_t *m, const avbmode_ops_t *ops, void *ctx, uint32_t now)

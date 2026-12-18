@@ -1,6 +1,6 @@
-# AV_Banger V1.2.0 · 6809 serial driver
+# AV_Banger V1.3.0 · 6809 serial driver
 
-Use LWASM and a normal-speed CoCo with at least 32K for the tone demo. The driver runs on the CoCo. Your existing Pi accepts the same wire commands.
+Use LWASM and a normal-speed CoCo with at least 32K for the tone demo. The driver runs on the CoCo. The demo works without the new [native controls](../docs/NATIVE_CONTROL.md).
 
 ## Build and run
 
@@ -24,12 +24,6 @@ Expect three consecutive one-second tones on voice 1. The three commands have id
 
 The complete listing is in [txdemo.asm](txdemo.asm). Place the optional macro include before the first use. Define AVB_WAKE EQU 1 before including the driver to enable AVB_HELLO. Call AVB_INIT and AVB_HELLO once at startup. Include avbdrv1.asm **once**, after code and data, before END. Assemble into writable RAM with a valid stack.
 
-For data you construct in memory, X points to the first byte and B is the exact byte count. The driver advances X to the end.
-
-        LEAX  msg,PCR
-        LDB   #last-msg
-        LBSR  AVB_TXBUFF
-
 For a fixed command, put the bytes immediately after the call. The routine takes the saved return address into X, sends B bytes and jumps to the following instruction.
 
         LDB   #last-msg
@@ -37,6 +31,19 @@ For a fixed command, put the bytes immediately after the call. The routine takes
     msg     FCB $7E,$05,$37,$59,$0F,$B4,$80,$01,$27
     last    EQU *
         LDD   #$FFFF
+
+For a packet constructed in memory, X points to its first byte and B is the byte count. In txdemo.asm the caller passes a pitch in A. The other bytes after $7E sum to $80 modulo 256. Subtract the pitch from $80 to finish the checksum.
+
+    tone    LEAX packet,PCR
+            STA 3,X
+            NEGA
+            ADDA #$80
+            STA 8,X
+            LDB #endpkt-packet
+            LBSR AVB_TXBUFF
+            RTS
+    packet  FCB $7E,$05,$37,0,$0F,$B4,$80,$01,0
+    endpkt  EQU *
 
 Keep labels in column one and indent instructions as in txdemo.asm. A wrong inline count can transfer control into data. Both calls accept 0–255 bytes. Zero sends nothing and skips no data. B returns zero. A and CC are scratch. Y, U and DP are preserved.
 
@@ -61,6 +68,6 @@ Define AVB_MINIMAL EQU 1 for transmit-only programs. It retains initialization, 
 | 255 bytes, CPU cycles | 71924 → 70426 | 125219 → 123721 |
 | Query with eight-byte reply | 26.133 → 4.749 ms | 15.146 → 4.456 ms |
 
-The baseline is the V1.2.0 release. An emulated 6809 executes assembled instructions with LWASM cycle costs. Buffer tests compare a conventional LDA ,X+ / LBSR AVB_TXBYTE loop with AVB_TXBUFF, including call and return with an empty queue. Query tests use an empty request payload and a simulated Pi reply starting 1 ms after the final stop edge at 38,400 baud, 8N2. Actual adapter latency varies. These figures are local simulations. Physical timing and release testing remain open.
+The baseline is the V1.3.0 release. An emulated 6809 executes assembled instructions with LWASM cycle costs. Buffer tests compare a conventional LDA ,X+ / LBSR AVB_TXBYTE loop with AVB_TXBUFF, including call and return with an empty queue. Query tests use an empty request payload and a simulated Pi reply starting 1 ms after the final stop edge at 38,400 baud, 8N2. Actual adapter latency varies. These figures are local simulations. Physical timing and release testing remain open.
 
 In the full checkout run python3 coco/test_buffers.py with LWASM and MC6809 installed. Add --baseline followed by the old avbdrv1.asm path to repeat the comparison. Regenerate from coco with python3 gen_avbdrv1.py > avbdrv1.asm and python3 gen_sbcompat.py.

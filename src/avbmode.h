@@ -42,6 +42,7 @@ extern "C" {
 #endif
 
 enum { AVBM_AUTO, AVBM_DETECT, AVBM_FAST, AVBM_BASIC, AVBM_DY, AVBM_MODEM, AVBM_PRINTER };
+#define AVBM_PROTO_SWITCH 4 /* control selected a new mode, including AUTO */
 #define AVBM_PROTO_RAN     1   /* proto() return bits: a command or a valid frame executed */
 #define AVBM_PROTO_STOPALL 2   /*                      stop-all (0A) executed */
 #define AVBM_LINE_MAX      96
@@ -205,6 +206,8 @@ void     avbmode_weak(avbmode_t *m, int on);
 enum { AVBM_EV_RESET = 1, AVBM_EV_SESSION = 2, AVBM_EV_POWEROFF = 3, AVBM_EV_REBOOT = 4 };
 void     avbmode_event_hook(avbmode_t *m, void (*fn)(void *ctx, int ev), void *ctx);
 /* for tests and logs */
+int avbmode_control(avbmode_t *m, const uint8_t *data, unsigned len,
+                    const uint8_t *tail, unsigned count);
 unsigned avbmode_sizeof(void);
 int      avbmode_mode(const avbmode_t *m);
 int      avbmode_baud(const avbmode_t *m);

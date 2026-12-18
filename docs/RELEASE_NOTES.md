@@ -1,3 +1,9 @@
+# AV_Banger V1.3.0
+
+Printer debugging now defaults to off. Successful jobs keep only the PDF unless you enabled debugging. Saved settings still apply. Failed conversions keep the raw print file.
+
+[Native serial controls](NATIVE_CONTROL.md) let 6809 programs reset the session, request shutdown or reboot, enter modem or printer mode and toggle printer debugging. Check CAPS3 bit $4000 at 38,400 baud. Existing BASIC commands are unchanged. The six official CoCo disks are unchanged from V1.2.0.
+
 # AV_Banger V1.2.0
 
 After updating the Pi, copy the matching disk from the AVBanger share’s disks folder to your CoCo storage while the disk is unmounted. Save any customized copy under a different name first. All six official disks have changed.

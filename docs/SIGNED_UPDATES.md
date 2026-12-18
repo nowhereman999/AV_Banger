@@ -43,7 +43,7 @@ script refuses an existing public key or key directory.
 Review the build inputs, set VERSION and increase deploy/image/files/update-sequence
 once per release. Commit the public key and sequence before preparing the image.
 The first V1.0.1 test image used sequence 1. Sequence 2 is reserved for the
-private signed boot test. Sequence 3 was the initial signed candidate. Sequence 4 added hardware defaults. Sequence 5 added remote Power handling. V1.0.1 sequence 6 adds PAIR.BAS to all six mirror disks. Sequence 7 removes the local setup login timer. Sequence 8 was a V1.0.2 test build. The V1.0.2 release uses sequence 9. V1.1.0 uses sequence 10. V1.2.0 uses sequence 11. Increment the counter for every subsequent signed update.
+private signed boot test. Sequence 3 was the initial signed candidate. Sequence 4 added hardware defaults. Sequence 5 added remote Power handling. V1.0.1 sequence 6 adds PAIR.BAS to all six mirror disks. Sequence 7 removes the local setup login timer. Sequence 8 was a V1.0.2 test build. The V1.0.2 release uses sequence 9. V1.1.0 uses sequence 10. V1.2.0 uses sequence 11. V1.3.0 uses sequence 12. Increment the counter for every subsequent signed update.
 Use tools/image/make_update.py with the complete cumulative inputs, --version final,
 --sequence matching the image, --signing-key pointing to the encrypted private file,
 and --out pointing to avbanger-update.avb. Enter the passphrase only at the local
@@ -61,7 +61,7 @@ and provision a replacement trust anchor independently on clean cards.
 
 ## Verify the initial image
 
-The V1.0.1 through V1.2.0 release key file `update-signing.pub` has SHA-256
+The V1.0.1 through V1.3.0 release key file `update-signing.pub` has SHA-256
 `ca755b546730a8f6431253c75fc239a23041d6a7f5b13c43575fadc40dc390af`.
 Use `openssl dgst -sha256 update-signing.pub` to check it.
 

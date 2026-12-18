@@ -3,10 +3,10 @@
 from pathlib import Path
 import ctypes as C, re, subprocess, sys, tempfile
 ROOT=Path(__file__).resolve().parents[1]
-def build_lib(out):
+def build_lib(out, extra=()):
  out=Path(out);out.mkdir(parents=True,exist_ok=True)
  objects=[]
- for src in [ROOT/'src/proto1.c',ROOT/'src/avbmode.c',ROOT/'src/medialist.c',ROOT/'tools/fastprint3/test_support.c']:
+ for src in [ROOT/'src/proto1.c',ROOT/'src/avbmode.c',ROOT/'src/medialist.c',ROOT/'tools/fastprint3/test_support.c', *extra]:
   obj=out/(src.stem+'.o');objects.append(obj)
   subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-fPIC','-I',str(ROOT/'src'),'-c',str(src),'-o',str(obj)],check=True)
  def symbols(obj,undefined):

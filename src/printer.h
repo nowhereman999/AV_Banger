@@ -14,7 +14,7 @@ typedef struct {
 struct printer {
     printer_ops_t ops; void *ctx;
     char dir[512];
-    int debug;                 /* 1 = keep .prn after a good PDF (default) */
+    int debug;                 /* 1 = keep .prn after a good PDF (opt-in) */
     int on;                    /* capturing */
     int exit_req;
     FILE *prn;
@@ -36,7 +36,7 @@ typedef struct printer printer_t;
 unsigned printer_sizeof(void);
 void     printer_init(printer_t *p, const printer_ops_t *ops, void *ctx);
 void     printer_set_dir(printer_t *p, const char *dir);   /* NULL: AVB_PRINT_DIR or /sbdata/print */
-void     printer_set_debug(printer_t *p, int on);          /* also writes <dir>/debug; default on */
+void     printer_set_debug(printer_t *p, int on);          /* also writes <dir>/debug; default off */
 int      printer_debug(const printer_t *p);
 void     printer_enter(printer_t *p, const char *line);    /* "PRINTER", "PRINTER 'NAME'", "LP ..." */
 void     printer_rx(printer_t *p, const uint8_t *b, unsigned n);

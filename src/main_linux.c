@@ -563,7 +563,19 @@ static int lm_proto(void *ctx, const uint8_t *b, unsigned n)
     uint32_t h0 = plat_ms();
     pthread_mutex_lock(&cmd_mx);
     uint32_t ran = l->p1.good + l->p1.shorts, sa = l->p1.stopall;
-    for (unsigned i = 0; i < n; i++) proto1_feed(&l->p1, b[i], plat_ms());
+    int mode = avbmode_mode(&link_mode), switched = 0;
+    int native = (mode == AVBM_FAST || mode == AVBM_AUTO) && avbmode_baud(&link_mode) == 38400;
+    for (unsigned i = 0; i < n; i++) {
+        if (!native) { proto1_feed(&l->p1, b[i], plat_ms()); continue; }
+        unsigned len = proto1_feed_uart(&l->p1, b[i], plat_ms());
+        if (!len) continue;
+        /* UART parser state belongs to this thread. Device callbacks can
+         * take cmd_mx, so never call them under the parser lock. */
+        pthread_mutex_unlock(&cmd_mx);
+        switched = avbmode_control(&link_mode, l->p1.data, len, b+i+1, n-i-1);
+        pthread_mutex_lock(&cmd_mx);
+        if (switched) break; /* link layer owns the remaining bytes */
+    }
     int r = (l->p1.good + l->p1.shorts != ran ? AVBM_PROTO_RAN : 0) | (l->p1.stopall != sa ? AVBM_PROTO_STOPALL : 0);
     pthread_mutex_unlock(&cmd_mx);
     {   uint32_t took = plat_ms() - h0;                /* REV-21 D4: name a slow handler (frame cmd byte) */
@@ -573,7 +585,7 @@ static int lm_proto(void *ctx, const uint8_t *b, unsigned n)
     /* WAIT SFX: hold here, before the next line already in the buffer runs (a CoCo honours BUSY, but its
      * first character may already be on the way, and a USB adapter delivers bytes in chunks) */
     if (basic_wait != -2) basic_answer_flush();
-    return r;
+    return r | switched;
 }
 static void lm_proto_reset(void *ctx) { link_t *l = ctx; pthread_mutex_lock(&cmd_mx); proto1_reset(&l->p1); pthread_mutex_unlock(&cmd_mx); }
 static void lm_log(void *ctx, const char *m) { (void)ctx; plat_log("%s", m); }
