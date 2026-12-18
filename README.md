@@ -4,6 +4,8 @@ Give your Tandy Color Computer an HDMI display and sound engine with a Raspberry
 
 [User & programmer manual (PDF, edition 18)](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Manual.pdf) · [Example programs](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Examples.zip) · [Manual source kit](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Manual-source.zip)
 
+**Optional CoCo update** · [Smaller 6809 serial drivers and rebuilt disks](docs/SERIAL_6809.md) for V1.3.0. No Pi update is needed.
+
 **New in V1.3.0** — Use [native 6809 commands](docs/NATIVE_CONTROL.md) to reset the link, enter modem or printer mode, control printer debugging, reboot or shut down the Pi. Fresh installations keep only the PDF after a successful print job. Updates preserve your printer debug setting.
 
 **[Setup guide](docs/image/USER_SETUP.md)** · [BASIC commands](docs/BASIC.md) · [Video](docs/VIDEO.md) · [Release notes](docs/RELEASE_NOTES.md)

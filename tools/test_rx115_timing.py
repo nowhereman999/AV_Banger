@@ -17,6 +17,19 @@ def op(s):
  t=s.split()
  if t[0] in sym:t=t[1:]
  return t[0],''.join(t[1:])
+# Count writes in the shared TX emitter. Only the final LBCS consumes carry.
+edges = []
+ticks = 0
+for _, cost, instruction in ins[pos[sym['emit_fast']]:]:
+    operation, operand = op(instruction)
+    ticks += cost
+    if (operation, operand) == ('stb', '>$FF20'):
+        edges.append(ticks)
+        if len(edges) == 10:
+            break
+    assert operation in ('ldx', 'ldb', 'stb') or (operation, operand) in (('pshs', '#0'), ('leau', ',u'))
+assert [b - a for a, b in zip(edges, edges[1:])] == [16, 15] * 4 + [16], edges
+print('PASS 115200 TX data and stop edges, carry-safe emitter')
 # Exact polling instruction path, including the rare B-counter rollover.
 i=pos[sym['first_fast']];t=0;b=0;x=256;z=False;poll=[]
 while len(poll)<1600:

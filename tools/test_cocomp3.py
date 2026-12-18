@@ -433,7 +433,7 @@ def link_tests():
             b2 = TB.Basic(['BASIC MODE'], 9600, start_ms=t0); sim.run(t0 + 100, [b2])
             t = t0 + 100
             while b2.busy() and t < 40000: t += 50; sim.run(t, [b2])
-            t += 1500                                  # the program works a while (AVBJOY: 307 POKEs) before its next line
+            t += 1500                                  # the program works a while (AVBJOY: 303 POKEs) before its next line
             b3 = TB.Basic(['S6', 'WHERE 0'], 9600, start_ms=t); sim.run(t + 100, [b3])
             while b3.busy() and t < 60000: t += 50; sim.run(t, [b3])
             sim.run(t + 600, [b3])

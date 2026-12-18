@@ -50,62 +50,40 @@ emit576 ldx #wave
         ldb ,x+
         stb >$FF20
         ldb ,x+
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20
         ldb ,x+
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20
         ldb ,x+
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20
         ldb ,x+
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20
         ldb ,x+
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20
         ldb ,x+
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20
         ldb ,x+
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20
         ldb ,x+
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20
         ldb ,x+
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20
 ; Stop begins here. Query RX polls 12 cycles later, before a fast reply
 ; can pass its start cell. Ordinary transmit still holds explicit stops.
-        bcs receive576          ; LDB/STB/NOP/BRN preserve the carry flag
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
-        nop
+        bcs receive576          ; The emitter preserves carry
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u           ; 4
         puls cc,d,x,y,pc
 wave zmb 10
 dac_half fcb 0
@@ -140,55 +118,35 @@ poll576  bita <$22
 got576  clrb
 ; 16 cycles from the successful poll read to data0; max poll gap 14 cycles.
 ; Every sample remains inside its bit cell at the nominal NTSC clock.
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb

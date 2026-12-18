@@ -50,7 +50,7 @@ def main():
     a = ap.parse_args()
     helper = assemble_helper(os.path.join(HERE, 'basic', 'AVBRX.ASM'), a.lwasm)
     check('AVBRX assembles', 0 < len(helper) < 512, f'{len(helper)} bytes')
-    check('AVBRX is 307 bytes (REV-8, 16 words)', len(helper) == 307, f'{len(helper)}')
+    check('AVBRX is 303 bytes (REV-8, 16 words)', len(helper) == 303, f'{len(helper)}')
     import glob, avbrx_data                                        # every sample carries the current helper
     for bas in sorted(glob.glob(os.path.join(HERE, 'basic', '*.BAS'))):
         lines = open(bas).read().splitlines()
@@ -63,7 +63,7 @@ def main():
     rom = build_rom(helper, script, a.lwasm)
     s1, s2 = socket.socketpair()
     env = dict(os.environ, SDL_VIDEODRIVER='offscreen', SDL_AUDIODRIVER='dummy', XROAR_SERIAL_PRINTER_READY='1')
-    x = subprocess.Popen([a.xroar, '-ui', 'sdl', '-ao', 'null', '-machine', 'coco3', '-extbas', rom, '-no-cart',
+    x = subprocess.Popen([a.xroar, '-c', '/dev/null', '-no-config-auto-save', '-ui', 'null', '-ao', 'null', '-machine', 'coco3', '-extbas', rom, '-no-cart',
                           '-serial-fd', str(s2.fileno())], pass_fds=(s2.fileno(),), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     s2.close()

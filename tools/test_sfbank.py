@@ -120,11 +120,15 @@ def basic_tests():
     lines = {int(m.group(1)): m.group(2) for m in re.finditer(r'^(\d+) (.*)$', bas, re.M)}
     # AVBRX data count = values RESTORE skips before the live part
     rx = sum(len(v.split(',')) for n, v in ((n, l[5:]) for n, l in lines.items() if 1100 <= n < 2000 and l.startswith('DATA')))
-    check('AVBBANK: RESTORE skips exactly the AVBRX bytes (307) before the live DATA', rx == 307 and 'FOR I=0 TO 306:READ V:NEXT' in bas, str(rx))
+    check('AVBBANK: RESTORE skips exactly the AVBRX bytes (303) before the live DATA', rx == 303 and 'FOR I=0 TO 302:READ V:NEXT' in bas, str(rx))
     # avbmode parser
     so = os.path.join(tempfile.mkdtemp(prefix='avbmode-'), 'libavbmode.so')
+    # Link the parser in isolation on macOS too, as in test_basic.py.
+    stub = os.path.join(os.path.dirname(so), 'pair_stub.c')
+    with open(stub, 'w') as f:
+        f.write('void pair_on_reset(void) {}\n')
     subprocess.check_call(['gcc', '-shared', '-fPIC', '-O1', '-std=gnu11', '-I', os.path.join(ROOT, 'src'),
-                           os.path.join(ROOT, 'src', 'avbmode.c'), '-o', so])
+                           os.path.join(ROOT, 'src', 'avbmode.c'), stub, '-o', so])
     lib = C.CDLL(so)
     lib.avbtext_parse.argtypes = [C.c_char_p, C.POINTER(C.c_uint8), C.c_uint, C.POINTER(C.c_uint), C.POINTER(C.c_uint)]
     def parse(s):

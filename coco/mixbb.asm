@@ -25,8 +25,8 @@ TXBITS  macro
         lsra                ; 2  C = data bit 0
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        nop                 ; 2
         ; ---- pad 10 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 1: edge at 47 cyc from start edge (ideal 46.61)
@@ -34,8 +34,7 @@ TXBITS  macro
         lsra                ; 2  C = data bit 1
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         brn    *            ; 3
         ; ---- pad 11 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 24
@@ -44,8 +43,8 @@ TXBITS  macro
         lsra                ; 2  C = data bit 2
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        nop                 ; 2
         ; ---- pad 10 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 3: edge at 93 cyc from start edge (ideal 93.22)
@@ -53,8 +52,8 @@ TXBITS  macro
         lsra                ; 2  C = data bit 3
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        nop                 ; 2
         ; ---- pad 10 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 4: edge at 117 cyc from start edge (ideal 116.52)
@@ -62,8 +61,7 @@ TXBITS  macro
         lsra                ; 2  C = data bit 4
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         brn    *            ; 3
         ; ---- pad 11 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 24
@@ -72,8 +70,8 @@ TXBITS  macro
         lsra                ; 2  C = data bit 5
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        nop                 ; 2
         ; ---- pad 10 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 6: edge at 163 cyc from start edge (ideal 163.13)
@@ -81,8 +79,8 @@ TXBITS  macro
         lsra                ; 2  C = data bit 6
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        nop                 ; 2
         ; ---- pad 10 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 7: edge at 186 cyc from start edge (ideal 186.43)
@@ -90,15 +88,14 @@ TXBITS  macro
         lsra                ; 2  C = data bit 7
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        nop                 ; 2
         ; ---- pad 10 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; stop bit: edge at 210 cyc (ideal 209.74)
         ldb    #2           ; 2  mark
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         nop                 ; 2
         ; ---- pad 17 cycles
         stb    >$FF20       ; 5  interval 24
@@ -108,64 +105,51 @@ RXBITS  macro
 ; RX sample intervals: [24, 23, 23, 24, 23, 23, 24]
         ; start edge seen (poll gap 8..13 cyc, avg lag ~4.5); sample bit 0 at ~1.5 bit
         ; first sample read 30 cyc after detecting read (ideal 35.0 after edge)
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 22 cycles
         lda    >$FF22       ; 5  sample bit 0
         lsra                ; 2  C = bit 0
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 15 cycles
         lda    >$FF22       ; 5  sample bit 1, interval 24
         lsra                ; 2  C = bit 1
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 2, interval 23
         lsra                ; 2  C = bit 2
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 3, interval 23
         lsra                ; 2  C = bit 3
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 15 cycles
         lda    >$FF22       ; 5  sample bit 4, interval 24
         lsra                ; 2  C = bit 4
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 5, interval 23
         lsra                ; 2  C = bit 5
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 6, interval 23
         lsra                ; 2  C = bit 6
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 15 cycles
         lda    >$FF22       ; 5  sample bit 7, interval 24
         lsra                ; 2
@@ -182,13 +166,10 @@ TXBITS  macro
         lsra                ; 2  C = data bit 0
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         nop                 ; 2
         ; ---- pad 34 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
@@ -197,13 +178,11 @@ TXBITS  macro
         lsra                ; 2  C = data bit 1
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
+        nop                 ; 2
         ; ---- pad 33 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 46
         ; bit 2: edge at 140 cyc from start edge (ideal 139.83)
@@ -211,13 +190,10 @@ TXBITS  macro
         lsra                ; 2  C = data bit 2
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         nop                 ; 2
         ; ---- pad 34 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
@@ -226,13 +202,11 @@ TXBITS  macro
         lsra                ; 2  C = data bit 3
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
+        nop                 ; 2
         ; ---- pad 33 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 46
         ; bit 4: edge at 233 cyc from start edge (ideal 233.04)
@@ -240,13 +214,10 @@ TXBITS  macro
         lsra                ; 2  C = data bit 4
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         nop                 ; 2
         ; ---- pad 34 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
@@ -255,13 +226,10 @@ TXBITS  macro
         lsra                ; 2  C = data bit 5
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         nop                 ; 2
         ; ---- pad 34 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
@@ -270,13 +238,11 @@ TXBITS  macro
         lsra                ; 2  C = data bit 6
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
+        nop                 ; 2
         ; ---- pad 33 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 46
         ; bit 7: edge at 373 cyc from start edge (ideal 372.87)
@@ -284,27 +250,20 @@ TXBITS  macro
         lsra                ; 2  C = data bit 7
         rolb                ; 2  B = 0000000C
         lslb                ; 2  B = 000000C0 -> $FF20 bit1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         nop                 ; 2
         ; ---- pad 34 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
         ; stop bit: edge at 419 cyc (ideal 419.48)
         ldb    #2           ; 2  mark
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 39 cycles
         stb    >$FF20       ; 5  interval 46
 
@@ -313,102 +272,77 @@ RXBITS  macro
 ; RX sample intervals: [47, 47, 46, 47, 46, 47, 47]
         ; start edge seen (poll gap 8..13 cyc, avg lag ~4.5); sample bit 0 at ~1.5 bit
         ; first sample read 65 cyc after detecting read (ideal 69.9 after edge)
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         nop                 ; 2
         ; ---- pad 57 cycles
         lda    >$FF22       ; 5  sample bit 0
         lsra                ; 2  C = bit 0
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 1, interval 47
         lsra                ; 2  C = bit 1
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 2, interval 47
         lsra                ; 2  C = bit 2
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        pshs   #0           ; 5
         ; ---- pad 37 cycles
         lda    >$FF22       ; 5  sample bit 3, interval 46
         lsra                ; 2  C = bit 3
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 4, interval 47
         lsra                ; 2  C = bit 4
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        pshs   #0           ; 5
         ; ---- pad 37 cycles
         lda    >$FF22       ; 5  sample bit 5, interval 46
         lsra                ; 2  C = bit 5
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 6, interval 47
         lsra                ; 2  C = bit 6
         rorb                ; 2  shift in LSB-first
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 7, interval 47
         lsra                ; 2

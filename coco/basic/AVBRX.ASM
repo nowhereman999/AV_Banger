@@ -69,14 +69,13 @@ start1  ldb     #$80            ; 2  sentinel: falls out after 8 bits
         bsr     hdly            ; 18+8N
         bsr     hdly
         bsr     hdly
-        pshs    x               ; 7  pad 47
-        puls    x               ; 7
-        pshs    x               ; 7
-        puls    x               ; 7
-        pshs    x               ; 7
-        puls    x               ; 7
-        brn     *               ; 3
-        nop                     ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
+        ; ---- pad 47 cycles
 ; per bit: 51 + 16N + 27 = 78 + 16N cycles (9600: 94, Pi 93.2; 600: 1470, Pi 1491.5)
 bit     lda     >PIA1B          ; 5  sample
         lsra                    ; 2
@@ -84,11 +83,11 @@ bit     lda     >PIA1B          ; 5  sample
         bcs     got             ; 3
         bsr     hdly            ; 18+8N
         bsr     hdly            ; 18+8N
-        pshs    x               ; 7  pad 27
-        puls    x               ; 7
-        exg     x,x             ; 8
-        brn     *               ; 3
-        nop                     ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        brn    *            ; 3
+        ; ---- pad 27 cycles
         bra     bit             ; 3
 got     tst     cnt,pcr
         bne     keep

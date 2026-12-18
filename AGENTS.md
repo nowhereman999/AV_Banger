@@ -1,8 +1,12 @@
 # AV_Banger contributor and AI handoff
 
+## V1.3.0 CoCo serial supplement
+
+Read [6809 driver changes and rebuild checks](docs/SERIAL_6809.md). Three generators share `coco/avb_padding.py`. Keep the hand-coded 57,600 and 115,200 delays covered by `coco/test_avb_padding.py` and both RX timing tests. When changing AVBRX, use `coco/avbrx_data.py` for the twelve BASIC examples and verify AVBBANK's MIDI DATA after the reader. The XRoar and assembly checks passed. Physical checks are pending. The ZIP is a separate unsigned supplement. The signed sequence 12 inventory and original tag are unchanged.
+
 ## V1.3.0 release (sequence 12)
 
-Start here, then read [release notes](docs/RELEASE_NOTES.md), [native controls](docs/NATIVE_CONTROL.md) and the version policy below. Keep this guide current. Build revision `dc3c42d0e1113adfb1d4ea87bed4911709e71663` identifies the tested binaries. The public tree differs only in documentation and the HTTPS Imager manifest. Preserve sequence 12 and use a higher sequence for the next signed update.
+Start here, then read [release notes](docs/RELEASE_NOTES.md), [native controls](docs/NATIVE_CONTROL.md) and the version policy below. Keep this guide current. Build revision `dc3c42d0e1113adfb1d4ea87bed4911709e71663` identifies the tested binaries. The public tree at the release tag differs only in documentation and the HTTPS Imager manifest. Preserve sequence 12 and use a higher sequence for the next signed update.
 
 Use the physical serial port at 38,400 baud and check CAPS3 mask $4000 before sending frame $38. Use AVB_TXINLINE for fixed commands, AVB_TXBUFF for generated buffers and AVB_QUERY for replies. Keep examples independent of the BASIC ROM. Run tools/test_native_control.py, tools/test_printer.py and tools/test_power_control.py before hardware tests. Never automate real power actions.
 

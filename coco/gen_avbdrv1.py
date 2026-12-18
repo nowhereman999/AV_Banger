@@ -4,22 +4,8 @@ Re-run after editing: python3 gen_avbdrv1.py > avbdrv1.asm.
 AVB_COCO1_TIMING opts into the qualified CoCo 1 start and receive timing.
 TX differs from gen_bb.py: every edge writes  (DAC shadow & $FC) | bit<<1  to $FF20,
 so the 6-bit DAC keeps its level while a byte is sent."""
-def pad(n, ind='        '):
-    assert n >= 2 or n == 0, n
-    # Shortest 6809 encoding for each exact delay. Tie-break on instruction count.
-    # PSHS #0 (PenguinOfEvil and DarrenA), LEAU ,U++ (DarrenA).
-    ops = {8:'exg    a,a', 7:'leau   ,u++', 6:'tfr    a,a', 5:'pshs   #0',
-           4:'leau   ,u', 3:'brn    *', 2:'nop'}
-    best = {0:(0,0,[])}
-    for total in range(2,n+1):
-        choices = []
-        for cycles in ops:
-            if total-cycles in best:
-                size,count,seq = best[total-cycles]
-                choices.append((size+(1 if cycles==2 else 2),count+1,[cycles]+seq))
-        best[total] = min(choices, key=lambda x:x[:2])
-    out = [f'{ops[c]:20}; {c}' for c in best[n][2]]
-    return '\n'.join(ind + o for o in out) + f'\n{ind}; ---- pad {n} cycles\n' if out else ''
+from avb_padding import pad
+
 CPB = {0: 894886 / 38400, 1: 1789772 / 38400}
 def sched(cpb, offset=0.0, n=9):
     t = [round(cpb * (k + 1) + offset) for k in range(n)]

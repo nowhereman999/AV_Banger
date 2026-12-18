@@ -85,8 +85,8 @@ AVB_SETDAC pshs a
 
 ;------------------------------------------------------------------
 ; AVB_TXBYTE: A out at 38400 8N1. IRQ+FIRQ masked only for the byte:
-;   0.89 MHz: 210 cyc start..stop edge, ~234 cyc masked, 270 cyc incl. lbsr/rts
-;   1.79 MHz: 422 cyc start..stop edge, ~446 cyc masked, 482 cyc incl. lbsr/rts
+;   0.89 MHz: 210 cycles start..stop edge, 271 cycles including LBSR and return
+;   1.79 MHz: 419 cycles start..stop edge, 480 cycles including LBSR and return
 ;   Preserves all registers. Line idles >=87 cyc between back-to-back bytes.
 ;------------------------------------------------------------------
 AVB_TXBYTE pshs cc,a,b       ; 8
@@ -104,7 +104,7 @@ AVB_TXBYTE pshs cc,a,b       ; 8
         stb    >$FF20       ; 5  start bit = edge 0
         AVBTXBITS
         leas   1,s          ; 5
-        puls   cc,a,b,pc    ; 11 (restores I/F; stop bit is >=1 bit long before any next start)
+        puls   cc,a,b,pc    ; 10 (restores I/F; stop bit is >=1 bit long before any next start)
 
 ;------------------------------------------------------------------
 ; Enqueue. avb_enq: B = count (1..5) of bytes in AVB_T. Commit is atomic.

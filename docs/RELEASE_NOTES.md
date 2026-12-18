@@ -1,5 +1,7 @@
 # AV_Banger V1.3.0
 
+**Optional CoCo serial supplement.** [Optimized drivers and disks](SERIAL_6809.md) save space in the legacy 38,400-baud drivers, CoCo 2 and 3 high-speed helpers and BASIC reply reader. All twelve embedded BASIC readers are updated. The signed Pi image and update remain unchanged. The supplement passed emulator testing and awaits physical testing.
+
 Printer debugging now defaults to off. Successful jobs keep only the PDF unless you enabled debugging. Saved settings still apply. Failed conversions keep the raw print file.
 
 [Native serial controls](NATIVE_CONTROL.md) let 6809 programs reset the session, request shutdown or reboot, enter modem or printer mode and toggle printer debugging. Check CAPS3 bit $4000 at 38,400 baud. Existing BASIC commands are unchanged. The six official CoCo disks are unchanged from V1.2.0.

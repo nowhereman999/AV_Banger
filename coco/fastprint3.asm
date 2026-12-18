@@ -323,40 +323,31 @@ emit_fast ldx #wave
         ldb ,x+
         stb >$FF20
         ldb ,x+                ; 6 cycles
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        nop
+        leau   ,u           ; 4
         stb >$FF20             ; 5 cycles, next edge
         ldb ,x+                ; 6 cycles
-        nop
-        brn *
+        pshs   #0           ; 5
         stb >$FF20             ; 5 cycles, next edge
         lbcs receive_fast
         puls cc,d,x,y,pc
@@ -390,56 +381,36 @@ poll    bita <$22
         bra poll
 got     clrb
 got_rollover
-        nop                     ; +2 cycles before bit 0 only (RX10K)
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
+        nop                 ; 2  (+2 before bit 0, RX10K)
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        brn *
+        leau   ,u++         ; 7
         lda <$22
         lsra
         rorb
-        nop
-        nop
-        nop
-        nop
+        exg    a,a          ; 8
         lda <$22
         lsra
         rorb

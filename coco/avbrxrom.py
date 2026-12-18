@@ -82,9 +82,7 @@ mark ldb #2
 out stb >$FF20
  bsr dly
 dly ldx >$0095
- nop
- brn *
- nop
+ leau ,u++  ; 7, preserves string pointer
 dl1 leax -1,x
  bne dl1
  rts

@@ -3,7 +3,7 @@
 
 Shared AVBRX retry (GOSUB 8000), cleanup (GOSUB 8100 / RESET + POKE 150,87),
 honest NO ANSWER messages, DONE only on success, no machine-specific text,
-and the AVBRX DATA block left unchanged. GPL-2.0-or-later.
+and the AVBRX DATA block consistent across examples. GPL-2.0-or-later.
 """
 import os, re, sys
 
@@ -160,27 +160,27 @@ for n in ORDER:
     check(f'{n}: no 192.0.2.110 and no "to the Mac"',
           '192.168' not in t and 'THE MAC' not in u)
 
-# --- AVBRX DATA block is identical and untouched ---
+# --- AVBRX DATA block is identical ---
 mids = []
 for n in AVBRX:
     mid = '\n'.join(s for num, s in lines_of(n) if 1000 <= num <= 1310)
     mids.append((n, mid))
 check('every AVBRX program has the same 1000-1310 DATA block',
       len({m for _, m in mids}) == 1)
-check('AVBRX checksum line is still 25083',
-      'IF S<>25083 THEN PRINT "AVBRX DATA ERROR":STOP' in mids[0][1])
-# 307 pokes: FOR A=&H7E00 TO &H7E00+306
-check('AVBRX poke loop is still 307 bytes at &H7E00',
-      'FOR A=&H7E00 TO &H7E00+306' in mids[0][1])
+check('AVBRX checksum line matches 25954',
+      'IF S<>25954 THEN PRINT "AVBRX DATA ERROR":STOP' in mids[0][1])
+# 303 pokes: FOR A=&H7E00 TO &H7E00+302
+check('AVBRX poke loop is 303 bytes at &H7E00',
+      'FOR A=&H7E00 TO &H7E00+302' in mids[0][1])
 
 # first USR0 after PRINT #-2,C$ is USR0(0)
 check('shared retry listens with USR0(0)',
       'PRINT #-2,C$:V=USR0(0)' in text_of('AVBCLOCK'))
 
-# AVBBANK still skips 307 DATA values
+# AVBBANK skips 303 DATA values
 t = text_of('AVBBANK')
-check('AVBBANK: RESTORE still skips 307 AVBRX bytes, then plays live DATA',
-      'RESTORE:FOR I=0 TO 306:READ V:NEXT' in t and 'DATA -1,""' in t)
+check('AVBBANK: RESTORE skips 303 AVBRX bytes, then plays live DATA',
+      'RESTORE:FOR I=0 TO 302:READ V:NEXT' in t and 'DATA -1,""' in t)
 check('AVBBANK: wakes the link after INPUT, quits with SOUNDFONT 0',
       'PRINT #-2,"BASIC MODE":REM WAKE THE LINK AFTER TYPING' in t
       and 'C$="SOUNDFONT 0"' in t)

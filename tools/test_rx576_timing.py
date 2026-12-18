@@ -81,5 +81,5 @@ assert ticks==434,ticks
 for a,c,s in ins[pos[sym['emit576']]:]:
  o,v=op(s)
  if o=='bcs':break
- assert o in ['ldx','ldb','stb','nop','brn'],(o,v)
+ assert o in ['ldx','ldb','stb'] or (o,v) in [('pshs','#0'),('leau',',u')],(o,v)
 print('PASS normal byte TX:',ticks,'cycles; identical bit spacing and carry-safe emitter')

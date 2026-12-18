@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
 """Generates mixbb.asm (cycle-counted 6809 bit-banger driver for CoCoMixer).
 Re-run after editing: python3 gen_bb.py > mixbb.asm"""
-def pad(n, ind='        '):
-    assert n >= 2 or n == 0, n
-    out = []; k, r = divmod(n, 5)
-    if r == 1: k -= 1; out += ['brn    *            ; 3', 'brn    *            ; 3']
-    elif r == 2: out += ['nop                 ; 2']
-    elif r == 3: out += ['brn    *            ; 3']
-    elif r == 4: out += ['nop                 ; 2', 'nop                 ; 2']
-    out = ['lbrn   *            ; 5'] * k + out
-    return '\n'.join(ind + o for o in out) + f'\n{ind}; ---- pad {n} cycles\n' if out else ''
+from avb_padding import pad
+
 CPB = {0: 894886 / 38400, 1: 1789772 / 38400}
 def sched(cpb, offset=0.0, n=9):
     t = [round(cpb * (k + 1) + offset) for k in range(n)]

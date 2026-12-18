@@ -54,8 +54,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 0
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         ; ---- pad 8 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 1: edge at 47 cyc from start edge (ideal 46.61)
@@ -63,8 +62,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 1
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        nop                 ; 2
+        leau   ,u++         ; 7
         nop                 ; 2
         ; ---- pad 9 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 24
@@ -73,8 +71,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 2
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         ; ---- pad 8 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 3: edge at 93 cyc from start edge (ideal 93.22)
@@ -82,8 +79,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 3
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         ; ---- pad 8 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 4: edge at 117 cyc from start edge (ideal 116.52)
@@ -91,8 +87,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 4
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        nop                 ; 2
+        leau   ,u++         ; 7
         nop                 ; 2
         ; ---- pad 9 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 24
@@ -101,8 +96,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 5
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         ; ---- pad 8 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 6: edge at 163 cyc from start edge (ideal 163.13)
@@ -110,8 +104,7 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 6
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         ; ---- pad 8 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; bit 7: edge at 186 cyc from start edge (ideal 186.43)
@@ -119,16 +112,14 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 7
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         ; ---- pad 8 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 23
         ; stop bit: edge at 210 cyc (ideal 209.74)
         ldb    ,s           ; 4
         lslb                ; 2
         orb    #2           ; 2  mark
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
         brn    *            ; 3
         ; ---- pad 11 cycles
         stb    >$FF20       ; 5  interval 24
@@ -136,64 +127,51 @@ AVBTXBITS macro
         endm
 AVBRXBITS macro
 ; RX sample intervals: [24, 23, 23, 24, 23, 23, 24]
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 22 cycles
         lda    >$FF22       ; 5  sample bit 0
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 15 cycles
         lda    >$FF22       ; 5  sample bit 1, interval 24
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 2, interval 23
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 3, interval 23
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 15 cycles
         lda    >$FF22       ; 5  sample bit 4, interval 24
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 5, interval 23
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
-        nop                 ; 2
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 14 cycles
         lda    >$FF22       ; 5  sample bit 6, interval 23
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 15 cycles
         lda    >$FF22       ; 5  sample bit 7, interval 24
         lsra                ; 2
@@ -210,13 +188,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 0
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         ; ---- pad 32 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
         ; bit 1: edge at 93 cyc from start edge (ideal 93.22)
@@ -224,13 +199,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 1
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 31 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 46
         ; bit 2: edge at 140 cyc from start edge (ideal 139.83)
@@ -238,13 +210,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 2
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         ; ---- pad 32 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
         ; bit 3: edge at 186 cyc from start edge (ideal 186.43)
@@ -252,13 +221,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 3
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 31 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 46
         ; bit 4: edge at 233 cyc from start edge (ideal 233.04)
@@ -266,13 +232,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 4
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         ; ---- pad 32 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
         ; bit 5: edge at 280 cyc from start edge (ideal 279.65)
@@ -280,13 +243,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 5
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         ; ---- pad 32 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
         ; bit 6: edge at 326 cyc from start edge (ideal 326.26)
@@ -294,13 +254,10 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 6
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         ; ---- pad 31 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 46
         ; bit 7: edge at 373 cyc from start edge (ideal 372.87)
@@ -308,128 +265,98 @@ AVBTXBITS macro
         lsra                ; 2  C = data bit 7
         adcb   #0           ; 2  B bit0 = C
         lslb                ; 2  B = DAC | bit<<1
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
         ; ---- pad 32 cycles
         stb    >$FF20       ; 5  (write on last cycle) interval 47
         ; stop bit: edge at 419 cyc (ideal 419.48)
         ldb    ,s           ; 4
         lslb                ; 2
         orb    #2           ; 2  mark
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
+        nop                 ; 2
         ; ---- pad 33 cycles
         stb    >$FF20       ; 5  interval 46
 
         endm
 AVBRXBITS macro
 ; RX sample intervals: [47, 47, 46, 47, 46, 47, 47]
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        leau   ,u++         ; 7
         nop                 ; 2
         ; ---- pad 57 cycles
         lda    >$FF22       ; 5  sample bit 0
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 1, interval 47
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 2, interval 47
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        pshs   #0           ; 5
         ; ---- pad 37 cycles
         lda    >$FF22       ; 5  sample bit 3, interval 46
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 4, interval 47
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        nop                 ; 2
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        pshs   #0           ; 5
         ; ---- pad 37 cycles
         lda    >$FF22       ; 5  sample bit 5, interval 46
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 6, interval 47
         lsra                ; 2
         rorb                ; 2
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        lbrn   *            ; 5
-        brn    *            ; 3
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        exg    a,a          ; 8
+        tfr    a,a          ; 6
         ; ---- pad 38 cycles
         lda    >$FF22       ; 5  sample bit 7, interval 47
         lsra                ; 2
@@ -524,8 +451,8 @@ AVB_SETDAC pshs a
 
 ;------------------------------------------------------------------
 ; AVB_TXBYTE: A out at 38400 8N1. IRQ+FIRQ masked only for the byte:
-;   0.89 MHz: 210 cyc start..stop edge, ~234 cyc masked, 270 cyc incl. lbsr/rts
-;   1.79 MHz: 422 cyc start..stop edge, ~446 cyc masked, 482 cyc incl. lbsr/rts
+;   0.89 MHz: 210 cycles start..stop edge, 271 cycles including LBSR and return
+;   1.79 MHz: 419 cycles start..stop edge, 480 cycles including LBSR and return
 ;   Preserves all registers. Line idles >=87 cyc between back-to-back bytes.
 ;------------------------------------------------------------------
 AVB_TXBYTE pshs cc,a,b       ; 8
@@ -543,7 +470,7 @@ AVB_TXBYTE pshs cc,a,b       ; 8
         stb    >$FF20       ; 5  start bit = edge 0
         AVBTXBITS
         leas   1,s          ; 5
-        puls   cc,a,b,pc    ; 11 (restores I/F; stop bit is >=1 bit long before any next start)
+        puls   cc,a,b,pc    ; 10 (restores I/F; stop bit is >=1 bit long before any next start)
 
 ;------------------------------------------------------------------
 ; Enqueue. avb_enq: B = count (1..5) of bytes in AVB_T. Commit is atomic.

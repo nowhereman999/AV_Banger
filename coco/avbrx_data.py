@@ -5,7 +5,7 @@ GPL-2.0-or-later.
   python3 coco/avbrx_data.py [--lwasm PATH] [--check] FILE.BAS ...
 
 Replaces the block that starts at line 1000 ("REM AVBRX ANSWER READER") up to the end of the AVBRX DATA
-lines (1100 and up) with: 1000 REM, 1010 POKE loop, 1020 checksum test, 1030 RETURN, 1100.. DATA
+lines (1100 through 1310) with: 1000 REM, 1010 POKE loop, 1020 checksum test, 1030 RETURN, 1100.. DATA
 (14 bytes a line). --check only reports whether each file already has the current bytes (exit 1 if not).
 """
 import argparse, os, re, sys
@@ -22,11 +22,11 @@ def block(b):
     return out
 
 def data_of(lines):
-    """bytes in the file's AVBRX DATA lines (line numbers 1100 and up)"""
+    """bytes in the file's AVBRX DATA lines (line numbers 1100 through 1310)"""
     d = []
     for l in lines:
         m = re.match(r'(\d+) DATA (.*)', l)
-        if m and int(m.group(1)) >= 1100: d += [int(x) for x in m.group(2).split(',')]
+        if m and 1100 <= int(m.group(1)) <= 1310: d += [int(x) for x in m.group(2).split(',')]
     return bytes(d)
 
 def main():
@@ -35,13 +35,35 @@ def main():
     b = assemble_helper(os.path.join(HERE, 'basic', 'AVBRX.ASM'), a.lwasm); bad = 0
     for f in a.files:
         lines = open(f).read().splitlines()
+        # AVBBANK carries live MIDI DATA starting at 2000. RESTORE must
+        # skip exactly the embedded reader, including its zero-filled buffer.
+        updated = lines
+        if os.path.basename(f).upper() == 'AVBBANK.BAS':
+            skip = r'^(340 RESTORE:FOR I=0 TO )\d+(:READ V:NEXT)'
+            updated = [re.sub(skip, rf'\g<1>{len(b)-1}\g<2>', line) for line in lines]
         if a.check:
-            ok = data_of(lines) == b and block(b)[1] in lines and block(b)[2] in lines
+            ok = lines == updated and data_of(lines) == b and block(b)[1] in lines and block(b)[2] in lines
             print(f"{'PASS' if ok else 'FAIL'}  {os.path.basename(f)} has the current AVBRX ({len(b)} bytes)"); bad += not ok
             continue
-        keep = [l for l in lines if not (re.match(r'(\d+) ', l) and (1000 <= int(l.split()[0]) <= 1030 or
-                                                                    (int(l.split()[0]) >= 1100 and ' DATA ' in l)))]
-        open(f, 'w').write('\n'.join(keep + block(b)) + '\n')
+        # Merge by line number to keep later DATA and subroutines in order.
+        output = []
+        pending = iter(block(b))
+        new = next(pending, None)
+        for line in updated:
+            m = re.match(r'(\d+) ', line)
+            num = int(m[1]) if m else 0
+            if 1000 <= num <= 1030 or (1100 <= num <= 1310 and ' DATA ' in line):
+                continue
+            while new and int(new.split()[0]) < num:
+                output.append(new)
+                new = next(pending, None)
+            if new and int(new.split()[0]) == num:
+                raise ValueError(f'{f}: line {num} is already in use')
+            output.append(line)
+        if new:
+            output.extend([new, *pending])
+        with open(f, 'w') as dest:
+            dest.write('\n'.join(output) + '\n')
         print(f'{f}: AVBRX {len(b)} bytes, sum {sum(b)}')
     return 1 if bad else 0
 

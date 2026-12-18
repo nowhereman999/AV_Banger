@@ -495,7 +495,7 @@ in the table, `USR0(15)` = 0 ok or 5 no such entry. Printing the whole table:
 
 * The table is the text file `HISCORE.TXT` in the game's folder (`score name` per line, best first), so
   it can be read, edited or deleted on the Pi. Lines the Pi doesn't understand are skipped.
-* `HISCORE i` answers 16 numbers, so it needs the **REV-8 `AVBRX` (307 bytes)**; the older 277-byte helper
+* `HISCORE i` answers 16 numbers, so it needs the **16-word `AVBRX` (303 bytes in the optimized sources, 307 in the original V1.3.0 sources)**; the older 277-byte helper
   reads only four numbers and returns -32768 for this answer. The new helper reads every older answer too.
 * When the program waits for typing (`INPUT`, `LINE INPUT`), sending `PRINT #-2,"BASIC MODE"` before the next
   line (`AVBSAVE.BAS` does this) is no longer needed since REV-16 (sticky speed) but still harmless, and helps on an older Pi.
@@ -1389,10 +1389,10 @@ and `VRESET` stop all scrolling, hide the map and turn the camera off, so send `
 ### Collisions and positions: HIT, WHERE, HITTILE, TILEAT
 
 These four words ask the renderer a question and get an answer back. **Colour BASIC cannot read the
-printer port**, so a program needs the small machine-code helper `AVBRX` (307 bytes since REV-8; it was 277,
+printer port**, so a program needs the small machine-code helper `AVBRX` (303 bytes in the optimized source,
 `coco/basic/AVBRX.ASM`, GPL-2.0-or-later) to read the answer. `coco/basic/AVBHIT.BAS` POKEs it in from
-DATA lines with a checksum. Copy lines 1000 onwards into your own program (`python3 coco/avbrx_data.py
-PROG.BAS` writes the current helper into a program's lines 1000-1030 and 1100 onwards). It needs Extended Colour BASIC
+DATA lines with a checksum. Copy lines 1000–1310 into your own program (`python3 coco/avbrx_data.py
+PROG.BAS` writes the current helper into a program's lines 1000–1030 and 1100–1310). It needs Extended Colour BASIC
 because it uses `USR` with an argument.
 
 ```
