@@ -8,6 +8,22 @@ Give your Tandy Color Computer an HDMI display and sound engine with a Raspberry
 
 **[Setup guide](docs/image/USER_SETUP.md)** · [BASIC commands](docs/BASIC.md) · [Video](docs/VIDEO.md) · [Release notes](docs/RELEASE_NOTES.md)
 
+## Try WAV, MIDI and chip music
+
+The Pi image includes all three versions of **AVB Sunrise**. You can also [download the demo files](demo_media/).
+
+Once the Pi shows **READY**, enter `PRINT #-2,"BASIC MODE"` once at the CoCo BASIC prompt. Skip this step if MIRROR is already running.
+
+| Listen to | Type on the CoCo |
+| --- | --- |
+| WAV recording | `PRINT #-2,"MUSIC 201"` |
+| MIDI performance | `PRINT #-2,"SONG 201"` |
+| VGM chip tune | `PRINT #-2,"CHIP 201"` |
+
+To hear one version at a time, enter `PRINT #-2,"STOP"` before trying the next.
+
+### Play your own notes
+
 AV_Banger supports background [PLAY](docs/BASIC.md#play-from-color-basic) and
 [SOUND](docs/BASIC.md#sound-from-color-basic) commands. Try a scale while BASIC keeps running.
 
