@@ -2,7 +2,7 @@
 
 Give your Tandy Color Computer an HDMI display and sound engine with a Raspberry Pi. Write BASIC on the CoCo and let the Pi handle text mirroring, graphics, sprites, movies, music and sound effects.
 
-[User & programmer manual (PDF)](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Manual.pdf) · [Example programs](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Examples.zip) · [Manual source kit](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Manual-source.zip)
+[User & programmer manual (PDF, edition 18)](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Manual.pdf) · [Example programs](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Examples.zip) · [Manual source kit](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Manual-source.zip)
 
 **New in V1.3.0** — Use [native 6809 commands](docs/NATIVE_CONTROL.md) to reset the link, enter modem or printer mode, control printer debugging, reboot or shut down the Pi. Fresh installations keep only the PDF after a successful print job. Updates preserve your printer debug setting.
 
