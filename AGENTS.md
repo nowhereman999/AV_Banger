@@ -21,7 +21,7 @@ Use the physical serial port at 38,400 baud and check CAPS3 mask $4000 before se
 
 The Pi 4 and CoCo 1 passed the signed upgrade and fresh install. READY, all 47 files, MIRROR, 100 CLOCK queries, automatic HDMI music and first-try MIRROR after cycling the CoCo were checked on the fresh card. A successful print produced a one-page PDF with debugging off and no raw file. The upgrade preserved an explicit debug setting. Modem command mode and exit passed. No live modem call was tested. Reboot and shutdown were exercised on the development build. Other Pi and CoCo models were not retested for this release.
 
-Use the three Ed18 downloads on the V1.3.0 release page for the current manual, examples and build kit. Preserve the signed edition 17 files. Document checksum handling for each 6809 example and prefer the shortest equivalent wire command. Rebuild them from the matching source before the next release. Keep private test disks and machine details out of public downloads.
+Use the three Ed19 downloads on the V1.4.0 release page for the current manual, examples and build kit. Preserve the signed edition 18 files. Document checksum handling for each 6809 example and prefer the shortest equivalent wire command. Rebuild them from the matching source before the next release. Keep private test disks and machine details out of public downloads.
 
 ## V1.2.0 release (sequence 11)
 

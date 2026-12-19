@@ -2,7 +2,7 @@
 
 Give your Tandy Color Computer an HDMI display and sound engine with a Raspberry Pi. Write BASIC on the CoCo and let the Pi handle text mirroring, graphics, sprites, movies, music and sound effects.
 
-[User & programmer manual (PDF, edition 18)](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Manual.pdf) · [Example programs](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Examples.zip) · [Manual source kit](https://github.com/nowhereman999/AV_Banger/releases/download/v1.3.0/AV_Banger-V1.3.0-Ed18-Manual-source.zip)
+[User & programmer manual (PDF, edition 19)](https://github.com/nowhereman999/AV_Banger/releases/download/v1.4.0/AV_Banger-V1.4.0-Ed19-Manual.pdf) · [Example programs](https://github.com/nowhereman999/AV_Banger/releases/download/v1.4.0/AV_Banger-V1.4.0-Ed19-Examples.zip) · [Manual source kit](https://github.com/nowhereman999/AV_Banger/releases/download/v1.4.0/AV_Banger-V1.4.0-Ed19-Manual-source.zip)
 
 **Optional CoCo update** · [Smaller 6809 serial drivers and rebuilt disks](docs/SERIAL_6809.md) for V1.3.0. No Pi update is needed.
 
