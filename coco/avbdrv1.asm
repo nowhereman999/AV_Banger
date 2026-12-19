@@ -12,6 +12,10 @@
 ;              Default 0 selects the standard timing. Ignored when FAST=1.
 ;              Do not enable for CoCo 2/3 without separate hardware qualification.
 ;   FAST=1     cycle tables for 1.79 MHz (CoCo 3 after POKE 65497,0). Default 0 = 0.89 MHz.
+;   AVB_LINK576=1  opt-in CoCo 2 57600 baud link (requires FAST=0, AVB_COCO1_TIMING=0, AVB_MINIMAL=0).
+;              Call AVB_LINK_UP after AVB_INIT/AVB_HELLO to negotiate ($33 05/06) and AVB_LINK_DOWN on exit ($33 07).
+;   AVB_LINK115=1  opt-in CoCo 3 115200 8N2 link (requires FAST=1, AVB_COCO1_TIMING=0, AVB_MINIMAL=0).
+;              Call AVB_LINK_UP after AVB_INIT/AVB_HELLO to negotiate (CAPS2 $0020 + $2C/$2D) and AVB_LINK_DOWN on exit ($33 04).
 ;   AVB_RMW=1   take the DAC bits from a read of $FF20 before each byte instead of the
 ;              AVB_DAC shadow (use only if your code writes $FF20 without updating AVB_DAC).
 ;   AVB_QSIZE   queue size, power of 2, 16..128 (default 64; live-chip music: 128).
@@ -105,6 +109,37 @@ AVB_OUTS equ    0
 AVB_SEEKS equ   0
         endc
 AVB_QM   equ    AVB_QSIZE-1
+        ifndef AVB_LINK576
+AVB_LINK576 equ 0
+        endc
+        ifndef AVB_LINK115
+AVB_LINK115 equ 0
+        endc
+        ifne AVB_LINK576
+        ifne AVB_LINK115
+        error "AVB_LINK576 and AVB_LINK115 cannot both be enabled"
+        endc
+        ifne FAST
+        error "AVB_LINK576 requires FAST=0 (0.895 MHz CoCo 2)"
+        endc
+        ifne AVB_COCO1_TIMING
+        error "AVB_LINK576 is for CoCo 2; do not combine with AVB_COCO1_TIMING=1"
+        endc
+        ifne AVB_MINIMAL
+        error "AVB_LINK576 requires AVB_MINIMAL=0 (uses AVB_QUERY for link negotiation)"
+        endc
+        endc
+        ifne AVB_LINK115
+        ifeq FAST
+        error "AVB_LINK115 requires FAST=1 (1.79 MHz CoCo 3)"
+        endc
+        ifne AVB_COCO1_TIMING
+        error "AVB_LINK115 is for CoCo 3; do not combine with AVB_COCO1_TIMING=1"
+        endc
+        ifne AVB_MINIMAL
+        error "AVB_LINK115 requires AVB_MINIMAL=0 (uses AVB_QUERY for link negotiation)"
+        endc
+        endc
 AVB_RXMAX equ   40           ; largest reply frame accepted (CHIPINFO = 31, EVENTS 8 = 37)
         ifeq   FAST
 ; ======== 0.89 MHz: 23.30 cycles/bit ========
@@ -438,6 +473,68 @@ AVBRXBITS macro
 
         endm
         endc
+        ifne   AVB_LINK576+AVB_LINK115
+; ======== Fast link TX: 15.54 cycles/bit (57600 @ 0.89 MHz / 115200 @ 1.79 MHz) ========
+AVBTXFASTBITS macro
+; Fast TX schedule (cycles between edges): [16, 15, 16, 15, 16, 15, 16, 15, 16]
+;   total 140 cycles for 9 bit-times (57600 @ 0.895 MHz or 115200 @ 1.79 MHz)
+        ; bit 0: interval 16 cyc
+        ldb    1,s          ; 5  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 0
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 16
+        ; bit 1: interval 15 cyc
+        ldb    ,s           ; 4  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 1
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 15
+        ; bit 2: interval 16 cyc
+        ldb    1,s          ; 5  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 2
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 16
+        ; bit 3: interval 15 cyc
+        ldb    ,s           ; 4  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 3
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 15
+        ; bit 4: interval 16 cyc
+        ldb    1,s          ; 5  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 4
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 16
+        ; bit 5: interval 15 cyc
+        ldb    ,s           ; 4  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 5
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 15
+        ; bit 6: interval 16 cyc
+        ldb    1,s          ; 5  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 6
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 16
+        ; bit 7: interval 15 cyc
+        ldb    ,s           ; 4  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit 7
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval 15
+        ; stop bit: interval 16 cyc
+        ldb    1,s          ; 5
+        lslb                ; 2
+        orb    #2           ; 2  mark
+        nop                 ; 2
+        stb    >$FF20       ; 5  interval 16
+
+        endm
+        endc
 
 ;==================================================================
 ; API (all routines preserve every register except where noted;
@@ -451,6 +548,8 @@ AVBRXBITS macro
 ;  AVB_TXBUFF X=buffer B=0..255. X advances, B=0, A/CC scratch.
 ;  AVB_TXINLINE B=0..255. Bytes follow call. X returns just past inline data.
 ;  AVB_TXBYTE     A=byte         send one byte now, bypassing the queue
+;  AVB_LINK_UP    (AVB_LINK576=1 or AVB_LINK115=1) negotiate 57600 or 115200 link. C=0 fast active, C=1 stayed at 38400.
+;  AVB_LINK_DOWN  (AVB_LINK576=1 or AVB_LINK115=1) cleanly exit fast link back to 38400. C=0 ok/already 38400, C=1 exit ACK failed.
 ;  AVB_HELLO                     (AVB_WAKE=1 only) wake a 1.2 Pi into machine-code mode:
 ;                               ~60 ms BREAK (IRQs masked) + ~100 ms idle. Call before AVB_DETECT.
 ; --- sound effects (sfx 0-255 = ~/cocomixer/sfx/NNN.wav; voices 0-15, FF = auto)
@@ -589,6 +688,10 @@ AVB_RX     rmb  AVB_RXMAX     ; last reply frame
 AVB_PR     rmb  6            ; AVB_LCPRESET frame data: slot type hz(4)
 AVB_PRN    rmb  1            ; AVB_LCPRESET chips left
         endc
+        ifne   AVB_LINK576+AVB_LINK115
+AVB_LINK_ACTIVE rmb 1        ; 0 = 38400, 1 = fast link (57600 or 115200)
+avb_rxcnt       rmb 1        ; max bytes for fast RX (default AVB_RXMAX)
+        endc
 
 ;------------------------------------------------------------------
         else
@@ -603,6 +706,11 @@ AVB_INIT pshs   a
         sta    AVB_DROPS
         lda    #4
         sta    AVB_BUDGET
+        endc
+        ifne   AVB_LINK576+AVB_LINK115
+        clr    AVB_LINK_ACTIVE
+        lda    #AVB_RXMAX
+        sta    avb_rxcnt
         endc
         lda    >$FF20
         anda   #$FC
@@ -634,10 +742,22 @@ AVB_TXBUFF
         LBSR   AVB_FLUSH
 @lock   INC    AVB_BUSY
         ENDC
+        IFNE   AVB_LINK576+AVB_LINK115
+        TST    AVB_LINK_ACTIVE
+        BNE    @loopf
+        ENDC
 @loop   LDA    ,X+
         BSR    AVB_TXBYTE
         DECB
         BNE    @loop
+        IFNE   AVB_LINK576+AVB_LINK115
+        BRA    @unlock
+@loopf  LDA    ,X+
+        LBSR   avb_txfast
+        DECB
+        BNE    @loopf
+@unlock
+        ENDC
         IFEQ   AVB_MINIMAL
         CLR    AVB_BUSY
         ENDC
@@ -650,6 +770,10 @@ AVB_TXBUFF
 ;   Preserves all registers. Caller-dependent stop gap; shortest AVB_QUERY gap is 63 cycles (67 RMW).
 ;------------------------------------------------------------------
 AVB_TXBYTE pshs cc,a,b       ; 8
+        ifne   AVB_LINK576+AVB_LINK115
+        tst    AVB_LINK_ACTIVE
+        lbne   avb_txfast_in
+        endc
         ifne   AVB_RMW
         ldb    >$FF20       ; 5
         else
@@ -1328,6 +1452,20 @@ AVB_QUERY pshs  b,x,y
         bne    @d
 @c      lda    AVB_N
         nega
+        ifne   AVB_LINK576
+        tst    AVB_LINK_ACTIVE
+        beq    @q384
+        lbsr   avb_txrx576
+        bra    @qrx
+@q384
+        endc
+        ifne   AVB_LINK115
+        tst    AVB_LINK_ACTIVE
+        beq    @q384
+        lbsr   avb_txrx115
+        bra    @qrx
+@q384
+        endc
         ifdef AVB_EXCHANGE_FAST
         lbsr   exchange_fast
         else
@@ -1341,6 +1479,9 @@ AVB_QUERY pshs  b,x,y
         lbsr   avb_rxv
         endc
         endc
+        endc
+        ifne   AVB_LINK576+AVB_LINK115
+@qrx
         endc
         puls   a            ; cmd
         ldx    #AVB_RX
@@ -1777,4 +1918,388 @@ avb_rx_end    tfr    x,d
         subd   #AVB_RX
         stb    AVB_RXN
         puls   cc,a,b,x,y,pc
+
+;------------------------------------------------------------------
+; Opt-in fast serial link support:
+;   AVB_LINK576=1: CoCo 2 57600 baud (0.895 MHz, $33 05/06/07)
+;   AVB_LINK115=1: CoCo 3 115200 baud 8N2 (1.79 MHz, CAPS2 $0020 + $2C/$2D + $33 04)
+;------------------------------------------------------------------
+        ifne   AVB_LINK576+AVB_LINK115
+; Fast TX byte (15.536 cycles/bit: 57600 @ 0.895 MHz or 115200 @ 1.79 MHz).
+; Preserves all registers. Stop-to-start gap in AVB_TXBUFF is >4.7 bit-times (8N2 safe).
+avb_txfast pshs cc,a,b       ; 8
+avb_txfast_in
+        ifne   AVB_RMW
+        ldb    >$FF20        ; 5
+        else
+        ldb    AVB_DAC       ; 5
+        endc
+        andb   #$FC          ; 2
+        lsrb                 ; 2  DAC>>1, bit0 = 0
+        pshs   b             ; 6  1,s after second push
+        pshs   b             ; 6  ,s = DAC>>1
+        orcc   #$50          ; 3  mask IRQ and FIRQ
+        lslb                 ; 2  B = DAC, bit1 = 0
+        stb    >$FF20        ; 5  start bit = edge 0
+        AVBTXFASTBITS
+        leas   2,s           ; 5
+        puls   cc,a,b,pc     ; 10
+        endc
+
+        ifne   AVB_LINK576
+; Prepared checksum TX + 57600 RX handoff (verbatim uart57600.inc RX poll/sample timing).
+avb_txrx576
+        pshs   cc,dp,d,x,y,u
+        orcc   #$50
+        ldb    #$FF
+        tfr    b,dp
+        ldu    #AVB_RX
+        clr    AVB_RXN
+        ldb    avb_rxcnt
+        clra
+        tfr    d,y
+        lda    1,s           ; restore checksum byte
+        ifne   AVB_RMW
+        ldb    >$FF20
+        else
+        ldb    AVB_DAC
+        endc
+        andb   #$FC
+        lsrb
+        pshs   b
+        pshs   b
+        lslb
+        stb    >$FF20        ; start bit = edge 0
+        AVBTXFASTBITS
+        ; Stop bit just began; enter RX poll 11 cycles later (<= 12 cycles).
+        lda    #1            ; 2
+        ldx    #256          ; 3
+        clrb                 ; 2
+avb_first576
+        bita   <$22          ; 4
+        beq    avb_got576
+        decb
+        bne    avb_first576
+        bita   <$22
+        beq    avb_got576
+        leax   -1,x
+        bita   <$22
+        beq    avb_got576
+        cmpx   #0
+        beq    avb_end576
+        bita   <$22
+        beq    avb_got576
+        bra    avb_first576
+avb_next576
+        clrb
+        lda    #1
+avb_poll576
+        bita   <$22
+        beq    avb_got576
+        decb
+        bne    avb_poll576
+        bra    avb_end576
+avb_got576
+        clrb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        stb    ,u+
+        leay   -1,y
+        beq    avb_end576
+        bra    avb_next576
+avb_end576
+        leas   2,s
+        tfr    u,d
+        subd   #AVB_RX
+        stb    AVB_RXN
+        puls   cc,dp,d,x,y,u,pc
+
+; Negotiate CoCo 2 57600 baud link ($33 05 at 38400, settle, $33 06 at 57600).
+; Preserves A, B, X, Y, U, DP. Returns C=0 if 57600 active, C=1 if stayed at 38400.
+AVB_LINK_UP
+        pshs   a,b,x,y
+        tst    AVB_LINK_ACTIVE
+        bne    @ok
+        leax   avb_l576_req,pcr
+        lda    #$33
+        ldb    #5
+        lbsr   AVB_QUERY
+        bcs    @fail
+        cmpa   #2
+        bne    @fail
+        ldd    AVB_RX+3
+        cmpd   #$0053
+        bne    @fail
+        ; Allow Pi tcdrain + 4 ms guard + USB baud switch (~10 ms @ 0.895 MHz).
+        ldx    #1120
+@settle leax   -1,x
+        bne    @settle
+        lda    #1
+        sta    AVB_LINK_ACTIVE
+        lda    #6
+        sta    avb_rxcnt
+        leax   avb_l576_cfm,pcr
+        lda    #$33
+        ldb    #2
+        lbsr   AVB_QUERY
+        ldb    #AVB_RXMAX
+        stb    avb_rxcnt
+        bcs    @fail
+        cmpa   #2
+        bne    @fail
+        ldd    AVB_RX+3
+        cmpd   #$0053
+        bne    @fail
+@ok     andcc  #$FE
+        puls   a,b,x,y,pc
+@fail   clr    AVB_LINK_ACTIVE
+        lda    #AVB_RXMAX
+        sta    avb_rxcnt
+        orcc   #1
+        puls   a,b,x,y,pc
+
+; Cleanly exit CoCo 2 57600 link back to 38400 ($33 07). Safe to call if already at 38400.
+; Preserves A, B, X, Y, U, DP. Returns C=0 on clean exit / already 38400, C=1 if exit ACK failed.
+AVB_LINK_DOWN
+        pshs   a,b,x,y
+        tst    AVB_LINK_ACTIVE
+        beq    @ok
+        lda    #5
+        sta    avb_rxcnt
+        leax   avb_l576_ext,pcr
+        lda    #$33
+        ldb    #1
+        lbsr   AVB_QUERY
+        clr    AVB_LINK_ACTIVE
+        ldb    #AVB_RXMAX
+        stb    avb_rxcnt
+        bcs    @fail
+        cmpa   #1
+        bne    @fail
+        tst    AVB_RX+3
+        bne    @fail
+        ; Allow Pi tcdrain + 3.058 ms guard + baud reset (~8 ms @ 0.895 MHz).
+        ldx    #900
+@wait   leax   -1,x
+        bne    @wait
+@ok     andcc  #$FE
+        puls   a,b,x,y,pc
+@fail   orcc   #1
+        puls   a,b,x,y,pc
+
+avb_l576_req fcb 5,2,$E1,$00,$53
+avb_l576_cfm fcb 6,$53
+avb_l576_ext fcb 7
+        endc
+
+        ifne   AVB_LINK115
+; Prepared checksum TX + 115200 8N2 RX handoff (verbatim fastprint3.asm RX poll/sample timing).
+avb_txrx115
+        pshs   cc,dp,d,x,y,u
+        orcc   #$50
+        ldb    #$FF
+        tfr    b,dp
+        ldu    #AVB_RX
+        clr    AVB_RXN
+        ldb    avb_rxcnt
+        clra
+        tfr    d,y
+        lda    1,s           ; restore checksum byte
+        ifne   AVB_RMW
+        ldb    >$FF20
+        else
+        ldb    AVB_DAC
+        endc
+        andb   #$FC
+        lsrb
+        pshs   b
+        pshs   b
+        lslb
+        stb    >$FF20        ; start bit = edge 0
+        AVBTXFASTBITS
+        ; Stop bit just began; enter RX poll 14 cycles later.
+        lda    #1            ; 2
+        ldx    #256          ; 3
+        bra    avb_first115  ; 3
+avb_next115
+        lda    #1
+avb_first115
+        clrb                 ; 2
+avb_poll115
+        bita   <$22          ; 4
+        beq    avb_got115
+        decb
+        bne    avb_poll115
+        bita   <$22
+        beq    avb_got115
+        leax   -1,x
+        bita   <$22          ; 12 cycles. BITA replaces LEAX's Z.
+        beq    avb_got115
+        cmpx   #0
+        beq    avb_end115
+        bita   <$22          ; 14 cycles. B is already zero after DECB.
+        beq    avb_got115_r
+        bra    avb_poll115
+avb_got115
+        clrb
+avb_got115_r
+        leau   ,u++          ; 7
+        nop                  ; 2  (+2 before bit 0, RX10K)
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        leau   ,u++          ; 7
+        lda    <$22
+        lsra
+        rorb
+        exg    a,a           ; 8
+        lda    <$22
+        lsra
+        rorb
+        stb    ,u+
+        leay   -1,y
+        beq    avb_end115
+        ldx    #2            ; ~3.15 ms inter-byte timeout @ 1.79 MHz
+        bra    avb_next115
+avb_end115
+        leas   2,s
+        tfr    u,d
+        subd   #AVB_RX
+        stb    AVB_RXN
+        puls   cc,dp,d,x,y,u,pc
+
+; Negotiate CoCo 3 115200 8N2 link (CAPS2 $0020 + $2C at 38400, settle, $2D at 115200).
+; Preserves A, B, X, Y, U, DP. Returns C=0 if 115200 active, C=1 if stayed at 38400.
+AVB_LINK_UP
+        pshs   a,b,x,y
+        tst    AVB_LINK_ACTIVE
+        bne    @ok
+        lda    #$0D          ; CAPS2
+        clrb
+        lbsr   AVB_QUERY
+        bcs    @fail
+        cmpa   #2
+        bne    @fail
+        lda    AVB_RX+4      ; CAPS2 low byte
+        bita   #$20          ; bit $0020 = 115200 link_rate support
+        beq    @fail
+        leax   avb_l115_req,pcr
+        lda    #$2C
+        ldb    #6
+        lbsr   AVB_QUERY
+        bcs    @fail
+        cmpa   #5
+        bne    @fail
+        tst    AVB_RX+3
+        bne    @fail
+        ; Allow Pi tcdrain + 4.579 ms guard + USB baud switch (~12 ms @ 1.79 MHz).
+        ldx    #2700
+@settle leax   -1,x
+        bne    @settle
+        lda    #1
+        sta    AVB_LINK_ACTIVE
+        lda    #8
+        sta    avb_rxcnt
+        leax   avb_l115_cfm,pcr
+        lda    #$2D
+        ldb    #2
+        lbsr   AVB_QUERY
+        ldb    #AVB_RXMAX
+        stb    avb_rxcnt
+        bcs    @fail
+        cmpa   #4
+        bne    @fail
+        tst    AVB_RX+3
+        bne    @fail
+@ok     andcc  #$FE
+        puls   a,b,x,y,pc
+@fail   clr    AVB_LINK_ACTIVE
+        lda    #AVB_RXMAX
+        sta    avb_rxcnt
+        orcc   #1
+        puls   a,b,x,y,pc
+
+; Cleanly exit CoCo 3 115200 link back to 38400 ($33 04). Safe to call if already at 38400.
+; Preserves A, B, X, Y, U, DP. Returns C=0 on clean exit / already 38400, C=1 if exit ACK failed.
+AVB_LINK_DOWN
+        pshs   a,b,x,y
+        tst    AVB_LINK_ACTIVE
+        beq    @ok
+        lda    #5
+        sta    avb_rxcnt
+        leax   avb_l115_ext,pcr
+        lda    #$33
+        ldb    #1
+        lbsr   AVB_QUERY
+        clr    AVB_LINK_ACTIVE
+        ldb    #AVB_RXMAX
+        stb    avb_rxcnt
+        bcs    @fail
+        cmpa   #1
+        bne    @fail
+        tst    AVB_RX+3
+        bne    @fail
+        ; Allow Pi tcdrain + 2.478 ms guard + baud reset (~8 ms @ 1.79 MHz).
+        ldx    #1800
+@wait   leax   -1,x
+        bne    @wait
+@ok     andcc  #$FE
+        puls   a,b,x,y,pc
+@fail   orcc   #1
+        puls   a,b,x,y,pc
+
+avb_l115_req fcb 1,$C2,0,2,$17,$52
+avb_l115_cfm fcb $52,$AD
+avb_l115_ext fcb 4
+        endc
         endc

@@ -58,6 +58,32 @@ def rx(fast):
 ''')
     return f'; RX sample intervals: {iv[1:]}\n' + ''.join(s)
 
+def txfast():
+    # 15.536 cycles/bit: 57600 baud at 0.895 MHz (CoCo 2) or 115200 baud at 1.79 MHz (CoCo 3).
+    # Exact edge schedule [16, 15, 16, 15, 16, 15, 16, 15, 16] = 140 cycles for 9 bit-times
+    # (+0.12% nominal, worst edge error 0.32 cyc), matching uart57600.inc and fastprint3.asm.
+    # Stack holds two copies of (DAC & $FC)>>1 at ,s (4 cyc) and 1,s (5 cyc).
+    s = ['; Fast TX schedule (cycles between edges): [16, 15, 16, 15, 16, 15, 16, 15, 16]\n'
+         ';   total 140 cycles for 9 bit-times (57600 @ 0.895 MHz or 115200 @ 1.79 MHz)\n']
+    for i in range(8):
+        off = '1,s' if (i % 2 == 0) else ',s'
+        iv = 16 if (i % 2 == 0) else 15
+        s.append(f'''        ; bit {i}: interval {iv} cyc
+        ldb    {off:3s}          ; {5 if iv == 16 else 4}  B = DAC>>1 (bit0 = 0)
+        lsra                ; 2  C = data bit {i}
+        adcb   #0           ; 2  B bit0 = C
+        lslb                ; 2  B = DAC | bit<<1
+        stb    >$FF20       ; 5  interval {iv}
+''')
+    s.append('''        ; stop bit: interval 16 cyc
+        ldb    1,s          ; 5
+        lslb                ; 2
+        orb    #2           ; 2  mark
+        nop                 ; 2
+        stb    >$FF20       ; 5  interval 16
+''')
+    return ''.join(s)
+
 print(open('avbdrv1_head.inc').read().rstrip())
 print('        ifeq   FAST')
 print('; ======== 0.89 MHz: 23.30 cycles/bit ========')
@@ -67,6 +93,10 @@ print('        else')
 print('; ======== 1.79 MHz (CoCo 3 POKE 65497,0): 46.61 cycles/bit ========')
 print('AVBTXBITS macro'); print(tx(1)); print('        endm')
 print('AVBRXBITS macro'); print(rx(1)); print('        endm')
+print('        endc')
+print('        ifne   AVB_LINK576+AVB_LINK115')
+print('; ======== Fast link TX: 15.54 cycles/bit (57600 @ 0.89 MHz / 115200 @ 1.79 MHz) ========')
+print('AVBTXFASTBITS macro'); print(txfast()); print('        endm')
 print('        endc')
 body = open('avbdrv1_body.inc').read().rstrip()
 for hold in (47,94):

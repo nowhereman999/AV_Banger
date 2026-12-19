@@ -59,6 +59,16 @@ SB_SEEKS equ AVB_SEEKS
 SB_QM equ AVB_QM
         endc
         endc
+        ifdef  AVB_LINK576
+        ifndef SB_LINK576
+SB_LINK576 equ AVB_LINK576
+        endc
+        endc
+        ifdef  AVB_LINK115
+        ifndef SB_LINK115
+SB_LINK115 equ AVB_LINK115
+        endc
+        endc
         ifdef  AVB_RXMAX
         ifndef SB_RXMAX
 SB_RXMAX equ AVB_RXMAX
@@ -152,6 +162,11 @@ SB_PR equ AVB_PR
         ifdef  AVB_PRN
         ifndef SB_PRN
 SB_PRN equ AVB_PRN
+        endc
+        endc
+        ifdef  AVB_LINK_ACTIVE
+        ifndef SB_LINK_ACTIVE
+SB_LINK_ACTIVE equ AVB_LINK_ACTIVE
         endc
         endc
         ifdef  AVB_INIT
@@ -782,6 +797,16 @@ SB_CAPS2 equ AVB_CAPS2
         ifdef  AVB_VINFO
         ifndef SB_VINFO
 SB_VINFO equ AVB_VINFO
+        endc
+        endc
+        ifdef  AVB_LINK_UP
+        ifndef SB_LINK_UP
+SB_LINK_UP equ AVB_LINK_UP
+        endc
+        endc
+        ifdef  AVB_LINK_DOWN
+        ifndef SB_LINK_DOWN
+SB_LINK_DOWN equ AVB_LINK_DOWN
         endc
         endc
         ifdef  AVB_LCPRESET

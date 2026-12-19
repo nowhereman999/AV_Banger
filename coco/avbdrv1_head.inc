@@ -12,6 +12,10 @@
 ;              Default 0 selects the standard timing. Ignored when FAST=1.
 ;              Do not enable for CoCo 2/3 without separate hardware qualification.
 ;   FAST=1     cycle tables for 1.79 MHz (CoCo 3 after POKE 65497,0). Default 0 = 0.89 MHz.
+;   AVB_LINK576=1  opt-in CoCo 2 57600 baud link (requires FAST=0, AVB_COCO1_TIMING=0, AVB_MINIMAL=0).
+;              Call AVB_LINK_UP after AVB_INIT/AVB_HELLO to negotiate ($33 05/06) and AVB_LINK_DOWN on exit ($33 07).
+;   AVB_LINK115=1  opt-in CoCo 3 115200 8N2 link (requires FAST=1, AVB_COCO1_TIMING=0, AVB_MINIMAL=0).
+;              Call AVB_LINK_UP after AVB_INIT/AVB_HELLO to negotiate (CAPS2 $0020 + $2C/$2D) and AVB_LINK_DOWN on exit ($33 04).
 ;   AVB_RMW=1   take the DAC bits from a read of $FF20 before each byte instead of the
 ;              AVB_DAC shadow (use only if your code writes $FF20 without updating AVB_DAC).
 ;   AVB_QSIZE   queue size, power of 2, 16..128 (default 64; live-chip music: 128).
@@ -105,4 +109,35 @@ AVB_OUTS equ    0
 AVB_SEEKS equ   0
         endc
 AVB_QM   equ    AVB_QSIZE-1
+        ifndef AVB_LINK576
+AVB_LINK576 equ 0
+        endc
+        ifndef AVB_LINK115
+AVB_LINK115 equ 0
+        endc
+        ifne AVB_LINK576
+        ifne AVB_LINK115
+        error "AVB_LINK576 and AVB_LINK115 cannot both be enabled"
+        endc
+        ifne FAST
+        error "AVB_LINK576 requires FAST=0 (0.895 MHz CoCo 2)"
+        endc
+        ifne AVB_COCO1_TIMING
+        error "AVB_LINK576 is for CoCo 2; do not combine with AVB_COCO1_TIMING=1"
+        endc
+        ifne AVB_MINIMAL
+        error "AVB_LINK576 requires AVB_MINIMAL=0 (uses AVB_QUERY for link negotiation)"
+        endc
+        endc
+        ifne AVB_LINK115
+        ifeq FAST
+        error "AVB_LINK115 requires FAST=1 (1.79 MHz CoCo 3)"
+        endc
+        ifne AVB_COCO1_TIMING
+        error "AVB_LINK115 is for CoCo 3; do not combine with AVB_COCO1_TIMING=1"
+        endc
+        ifne AVB_MINIMAL
+        error "AVB_LINK115 requires AVB_MINIMAL=0 (uses AVB_QUERY for link negotiation)"
+        endc
+        endc
 AVB_RXMAX equ   40           ; largest reply frame accepted (CHIPINFO = 31, EVENTS 8 = 37)
