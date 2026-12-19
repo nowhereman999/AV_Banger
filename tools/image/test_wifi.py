@@ -26,12 +26,12 @@ class WifiTests(unittest.TestCase):
   recipe=(ROOT/'deploy/image/install-firstboot.sh').read_text()
   lines=[l for l in recipe.splitlines() if 'NetworkManager/conf.d' in l]
   self.assertEqual(lines,['install -d /etc/NetworkManager/conf.d',
-   'install -m644 "$runtime/avb-wifi-powersave.conf" /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf'])
+   'install -m644 "$runtime/avb-wifi-powersave.conf" /etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf'])
   # Replay just those recipe lines against a disposable root.
   with tempfile.TemporaryDirectory() as d:
    script=chr(10).join(lines).replace('/etc/NetworkManager',d+'/etc/NetworkManager')
    subprocess.run(['bash','-c','set -euo pipefail'+chr(10)+'runtime="$1"'+chr(10)+script,'sh',str(ROOT/'deploy/image/files')],check=True)
-   installed=pathlib.Path(d)/'etc/NetworkManager/conf.d/99-wifi-powersave-off.conf'
+   installed=pathlib.Path(d)/'etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf'
    self.assertEqual(installed.read_bytes(),conf.read_bytes())
    self.assertEqual(installed.stat().st_mode&0o777,0o644)
 if __name__=='__main__':unittest.main()

@@ -6,7 +6,7 @@ install -d /usr/local/libexec /etc/modprobe.d
 install -m755 "$runtime/avb-load-wifi" /usr/local/libexec/avb-load-wifi
 install -m644 "$runtime/avb-wifi.conf" /etc/modprobe.d/avb-wifi.conf
 install -d /etc/NetworkManager/conf.d
-install -m644 "$runtime/avb-wifi-powersave.conf" /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf
+install -m644 "$runtime/avb-wifi-powersave.conf" /etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf
 [[ -f "$runtime/avb-expand" && -x /opt/avbanger/avbangerd ]]
 install -m755 "$runtime/avb-init-banner" /usr/share/initramfs-tools/scripts/init-top/avb-boot-start
 install -m755 "$runtime/avb-expand" /usr/share/initramfs-tools/scripts/local-premount/avb-expand

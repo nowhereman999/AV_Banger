@@ -306,6 +306,76 @@ class UpdaterTests(unittest.TestCase):
             self.assertIn('Disallowed destination', r.stderr)
             self.assertFalse((root / 'etc/passwd').exists())
 
+    def sign_manifest(self, p: Path, manifest: dict, files: dict, sequence: int = 2) -> Path:
+        inner = p / f'inner-{sequence}'
+        with tarfile.open(inner, 'w:gz') as tf:
+            make_update.add_bytes(tf, 'manifest.json', json.dumps(manifest).encode())
+            for src, data in files.items():
+                make_update.add_bytes(tf, src, data)
+        pkg = p / f'update-{sequence}.avb'
+        make_update.sign_payload(inner, pkg, self.key, sequence, self.pub)
+        return pkg
+
+    def test_avb_dropin_destinations_allowlisted(self):
+        allowed = runpy.run_path(str(AVB_UPDATE))['is_allowed_dest']
+        for dest in ('/etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf',
+                     '/etc/udev/rules.d/99-avb-audio.rules',
+                     '/etc/modprobe.d/avb-wifi.conf'):
+            with self.subTest(dest=dest):
+                self.assertTrue(allowed(dest))
+        for dest in ('/etc/NetworkManager/conf.d/custom.conf',
+                     '/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf',
+                     '/etc/NetworkManager/conf.d/99-avb-.conf',
+                     '/etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf.bak',
+                     '/etc/udev/rules.d/99-local.rules',
+                     '/etc/udev/rules.d/99-avb-audio.conf',
+                     '/etc/modprobe.d/blacklist.conf',
+                     '/etc/modprobe.d/avb-wifi.rules',
+                     '/etc/sudoers', '/etc/passwd',
+                     '/etc/NetworkManager/conf.d/sub/99-avb-wifi.conf',
+                     '/etc/udev/rules.d/sub/99-avb-audio.rules',
+                     '/etc/modprobe.d/sub/avb-wifi.conf',
+                     '/etc/NetworkManager/conf.d/../conf.d/99-avb-wifi.conf',
+                     '/etc/NetworkManager/../NetworkManager/conf.d/99-avb-wifi.conf',
+                     '/etc/modprobe.d/../../etc/modprobe.d/avb-wifi.conf',
+                     'etc/NetworkManager/conf.d/99-avb-wifi.conf'):
+            with self.subTest(dest=dest):
+                self.assertFalse(allowed(dest))
+
+    def test_avb_dropin_apply_and_rollback(self):
+        dest = '/etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf'
+        data = (ROOT / 'deploy/image/files/avb-wifi-powersave.conf').read_bytes()
+        manifest = {
+            'format': 1, 'version': 'dropin-test', 'revision': '0000', 'arch': 'aarch64',
+            'files': [{'src': 'files' + dest, 'dest': dest, 'mode': '0644',
+                       'sha256': make_update.sha256_bytes(data)}],
+        }
+        # Fresh directory, then an existing drop-in that rollback must restore.
+        for existing in (None, b'[connection]\nwifi.powersave = 0\n'):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as td:
+                p = Path(td)
+                root, sbdata = p / 'root', p / 'sbdata'
+                root.mkdir()
+                sbdata.mkdir()
+                self.trust(root)
+                target = root / dest.lstrip('/')
+                if existing is not None:
+                    target.parent.mkdir(parents=True)
+                    target.write_bytes(existing)
+                else:
+                    self.assertFalse((root / 'etc/NetworkManager').exists())
+                pkg = self.sign_manifest(p, manifest, {'files' + dest: data})
+                r = run_updater([str(pkg)], root, sbdata)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(target.read_bytes(), data)
+                self.assertEqual(target.stat().st_mode & 0o777, 0o644)
+                r2 = run_updater(['--rollback'], root, sbdata)
+                self.assertEqual(r2.returncode, 0, r2.stderr)
+                if existing is None:
+                    self.assertFalse(target.exists())
+                else:
+                    self.assertEqual(target.read_bytes(), existing)
+
     def test_overlayroot_refused(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
