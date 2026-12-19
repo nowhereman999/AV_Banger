@@ -69,6 +69,8 @@ The fresh image needs no additional update. To upgrade a [signed installation](d
 
 [Developer and AI handoff](AGENTS.md) · [Source inventory](docs/DISTRIBUTION.md) · [Third-party notices](docs/LICENSES.md)
 
+Coding agents such as Codex, Claude Code, and Cursor read `AGENTS.md` automatically when pointed at this repository. If you use another AI model in chat, attach or paste `AGENTS.md` (along with `coco/BUFFERS.md` for 6809 assembly or `docs/VIDEO.md` / `docs/PROTOCOL_V1.md` for new features) so it follows the wire protocol, test suites, and hardware timing rules.
+
 AV_Banger project code is [GPL-2.0-or-later](LICENSE). Third-party files retain their own terms.
 
 Code from FAAD2 is copyright (c) Nero AG, www.nero.com
