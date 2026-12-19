@@ -3,6 +3,8 @@
 import hashlib
 import json
 import os
+import posixpath
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -13,6 +15,32 @@ import tempfile
 import time
 
 BACKUP = Path('var/backups/avb-prev')
+# Same narrowly named AV_Banger /etc drop-ins that avb-update may install.
+DROPIN_PATTERNS = (
+    re.compile(r'^/etc/NetworkManager/conf\.d/99-avb-[a-z0-9-]+\.conf$'),
+    re.compile(r'^/etc/udev/rules\.d/99-avb-[a-z0-9-]+\.rules$'),
+    re.compile(r'^/etc/modprobe\.d/avb-[a-z0-9-]+\.conf$'),
+)
+
+
+def allowed_destination(dest):
+    if not isinstance(dest,str) or not dest.startswith('/') or '..' in Path(dest).parts:
+        return False
+    if posixpath.normpath(dest) != dest:
+        return False
+    if dest.startswith(('/usr/local/', '/usr/share/avbanger/', '/opt/avbanger/')):
+        return True
+    return any(p.fullmatch(dest) for p in DROPIN_PATTERNS)
+
+
+def symlinked(root, dest):
+    # Never restore through a symlink, which could redirect writes elsewhere.
+    current = root
+    for part in dest.strip('/').split('/'):
+        current = current/part
+        if current.is_symlink():
+            return True
+    return False
 SERVICES = ['cocomixer.service', 'avbvideo.service']
 
 
@@ -39,7 +67,7 @@ def restore(root, reason):
     entries = []
     for entry in meta['files']:
         dest = entry['dest']
-        if not dest.startswith(('/usr/local/', '/usr/share/avbanger/', '/opt/avbanger/')) or '..' in Path(dest).parts:
+        if not allowed_destination(dest) or symlinked(root, dest):
             raise ValueError('Invalid recovery destination')
         target = root/dest[1:]
         src = folder/'files'/dest[1:] if entry['existed'] else None
@@ -48,6 +76,7 @@ def restore(root, reason):
         entries.append((src,target))
     for src,target in entries:
         if src:
+            target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name('.'+target.name+'.avb-restore')
             shutil.copy2(src,tmp)
             os.replace(tmp,target)
