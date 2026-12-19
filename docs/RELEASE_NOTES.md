@@ -1,3 +1,13 @@
+# AV_Banger V1.4.0
+
+**Wi-Fi power save disabled by default.** Fresh V1.4.0 images install `/etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf` (`wifi.powersave = 2`) so the Pi Wi-Fi radio stays awake and Samba and SSH remain immediately reachable while idle.
+
+**Flash the fresh V1.4.0 SD image this time.** Signed updates from V1.3.0 cannot write files under `/etc/` or replace the independent boot supervisor `avb-recover`. Flashing a fresh V1.4.0 card installs both the Wi-Fi power-save fix and the updated updater and recovery tools. The V1.4.0 signed update package (`avbanger-update.avb`, sequence 13) carries no `/etc/` files so V1.3.0 installations can still upgrade cleanly, but they will not receive the Wi-Fi power-save file or the updated `avb-recover` without a fresh flash.
+
+**Future system drop-in support.** `avb-update` and `avb-recover` now allow-list narrowly named `avb-*` drop-ins under `/etc/NetworkManager/conf.d/99-avb-*.conf`, `/etc/udev/rules.d/99-avb-*.rules`, and `/etc/modprobe.d/avb-*.conf` (while rejecting non-`avb-` files, symlinks, and path traversal). Future V1.4.1+/V1.5.0+ signed updates can ship system drop-ins directly to fresh V1.4.0+ installations.
+
+**Opt-in fast serial links in `avbdrv1.asm`.** Assembly programmers can opt in to 57,600 baud on CoCo 2 (`AVB_LINK576 EQU 1`) or 115,200 baud 8N2 on CoCo 3 (`AVB_LINK115 EQU 1`) using `AVB_LINK_UP` / `AVB_LINK_DOWN` with no Pi daemon changes. Default builds (`AVB_LINK576=0`, `AVB_LINK115=0`) remain at 38,400 baud and are byte-identical to V1.3.0. See [coco/BUFFERS.md](../coco/BUFFERS.md). Local LWASM/MC6809/XRoar simulations passed; physical CoCo 2 and CoCo 3 verification is pending.
+
 # AV_Banger V1.3.0
 
 **Optional CoCo serial supplement.** [Optimized drivers and disks](SERIAL_6809.md) save space in the legacy 38,400-baud drivers, CoCo 2 and 3 high-speed helpers and BASIC reply reader. All twelve embedded BASIC readers are updated. The signed Pi image and update remain unchanged. The supplement passed emulator testing and awaits physical testing.

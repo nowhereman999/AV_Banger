@@ -1,15 +1,13 @@
 # AV_Banger contributor and AI handoff
 
-## Upcoming V1.4.0 development
+## V1.4.0 release (sequence 13)
 
-V1.4.0 is in development on top of main 01d9aa1 and is not released. `VERSION` stays `1.3.0` until the release build rebuilds and packages the renderer. Use a signed sequence above 12.
+Start here, then read [release notes](docs/RELEASE_NOTES.md) and the version policy below. Keep this guide current. Preserve sequence 13 once signed and use a higher sequence for any future signed update.
 
-- **Opt-in fast serial links in `avbdrv1.asm`.** `AVB_LINK576 EQU 1` selects 57,600 baud on CoCo 2 and `AVB_LINK115 EQU 1` selects 115,200 baud 8N2 on CoCo 3. Call `AVB_LINK_UP` after `AVB_INIT` and `AVB_HELLO`, and `AVB_LINK_DOWN` on exit. The default build stays at 38,400 baud and is byte-identical to V1.3.0. No Pi daemon changes are needed. See [buffered driver notes](coco/BUFFERS.md). LWASM, MC6809 simulation and XRoar checks in `coco/test_fast_links.py` passed. Real CoCo 2 and CoCo 3 hardware verification is pending.
-- **Fresh-image Wi-Fi power save off.** `deploy/image/install-firstboot.sh` installs `/etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf` (`wifi.powersave = 2`) so the radio stays awake and Samba and SSH stay reachable while idle. Signed updates do not install this file, so existing cards need a fresh V1.4.0 image.
-- **Updater and recovery allow `avb-*` /etc drop-ins.** `avb-update` and `avb-recover` accept `/etc/NetworkManager/conf.d/99-avb-*.conf`, `/etc/udev/rules.d/99-avb-*.rules` and `/etc/modprobe.d/avb-*.conf`. Recovery also refuses destinations reached through a symlink and recreates missing parent directories. This lets later signed updates ship system drop-ins. V1.4.0 itself is a fresh-image release for these changes, because signed updates never replace `avb-recover` and the V1.3.0 updater rejects `/etc` destinations. The V1.4.0 update bundle must not carry `/etc` files.
-- **README.** The README now points coding agents and chat AI tools to this file.
-
-Image checks: `tools/image/test_wifi.py`, `test_update.py`, `test_recovery.py` and the other `tools/image` suites pass locally. No V1.4.0 image has been built or tested on hardware yet.
+- **Fresh-image Wi-Fi power save off.** `deploy/image/install-firstboot.sh` installs `/etc/NetworkManager/conf.d/99-avb-wifi-powersave-off.conf` (`wifi.powersave = 2`) so the Wi-Fi radio stays awake and Samba and SSH stay immediately reachable while idle. Signed updates do not install this file, so existing installations need a fresh V1.4.0 image.
+- **Updater and recovery allow `avb-*` /etc drop-ins.** `avb-update` and `avb-recover` accept `/etc/NetworkManager/conf.d/99-avb-*.conf`, `/etc/udev/rules.d/99-avb-*.rules`, and `/etc/modprobe.d/avb-*.conf`. Recovery also refuses destinations reached through a symlink and recreates missing parent directories. This prepares fresh V1.4.0+ images so later signed updates can ship system drop-ins directly. The V1.4.0 update package itself carries no `/etc` files so V1.3.0's updater accepts it cleanly.
+- **Opt-in fast serial links in `avbdrv1.asm`.** `AVB_LINK576 EQU 1` selects 57,600 baud on CoCo 2 and `AVB_LINK115 EQU 1` selects 115,200 baud 8N2 on CoCo 3 (`AVB_LINK_UP` / `AVB_LINK_DOWN`). Default builds stay at 38,400 baud and are byte-identical to V1.3.0. No Pi daemon changes are needed. See [buffered driver notes](coco/BUFFERS.md).
+- **Verification status.** Hardware: a fresh V1.4.0 image passed on Pi 4 (READY shows `V1.4.0`, `iw dev wlan0 get power_save` reports `Power save: off` before and after reboot, Samba sharing works from Finder, and `cocomixer` and `avbvideo` stay active with zero restarts). Local simulation/unit tests: all `tools/image/test_*.py` suites (including `test_wifi.py`, `test_update.py`, `test_recovery.py`, `test_imager.py`, and `test_prepare.py`) and `coco/test_fast_links.py` (LWASM/MC6809) passed. Pending hardware checks: Pi 3 and Pi 5 fresh V1.4.0 qualification, and physical CoCo 2 (57,600) and CoCo 3 (115,200) testing of `avbdrv1.asm` fast links.
 
 ## V1.3.0 CoCo serial supplement
 
